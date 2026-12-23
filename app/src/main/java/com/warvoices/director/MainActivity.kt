@@ -184,6 +184,10 @@ class MainActivity : ComponentActivity() {
                         audioService?.setMediaPlayerMode(enabled)
                         syncConfig()
                     },
+                    onToggleAutoScroll = { asc ->
+                        audioService?.setLogAutoScroll(asc)
+                        syncConfig()
+                    },
                     onToggleAutoClear = { ac ->
                         audioService?.setLogLimit(ac, configState.logMaxLines)
                         syncConfig()

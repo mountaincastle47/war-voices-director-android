@@ -19,6 +19,7 @@ data class VoicesConfig(
     val gapMinS: Float = 1.2f,
     val gapMaxS: Float = 3.2f,
     val mediaPlayerMode: Boolean = false,
+    val logAutoScroll: Boolean = true,
     val logAutoClear: Boolean = true,
     val logMaxLines: Int = 150,
     val customPackUri: String? = null,

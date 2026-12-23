@@ -94,6 +94,7 @@ fun WarVoicesAppScreen(
     onBrowseBed: () -> Unit,
     onAnalyzeBed: () -> Unit,
     onSetMediaPlayerMode: (Boolean) -> Unit,
+    onToggleAutoScroll: (Boolean) -> Unit,
     onToggleAutoClear: (Boolean) -> Unit,
     onSetLogMaxLines: (Int) -> Unit,
     onClearHistory: () -> Unit,
@@ -154,6 +155,7 @@ fun WarVoicesAppScreen(
                     onBrowseBed = onBrowseBed,
                     onAnalyzeBed = onAnalyzeBed,
                     onSetMediaPlayerMode = onSetMediaPlayerMode,
+                    onToggleAutoScroll = onToggleAutoScroll,
                     onToggleAutoClear = onToggleAutoClear,
                     onSetLogMaxLines = onSetLogMaxLines,
                     onClearHistory = onClearHistory,
@@ -302,14 +304,14 @@ private fun LiveTab(
     onBrowseBed: () -> Unit,
     onAnalyzeBed: () -> Unit,
     onSetMediaPlayerMode: (Boolean) -> Unit,
+    onToggleAutoScroll: (Boolean) -> Unit,
     onToggleAutoClear: (Boolean) -> Unit,
     onSetLogMaxLines: (Int) -> Unit,
     onClearHistory: () -> Unit,
     onImportPackFolder: () -> Unit,
 ) {
     val scroll = rememberScrollState()
-    var showMixControls by remember { mutableStateOf(true) }
-    var autoScroll by remember { mutableStateOf(true) }
+    var showMixControls by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Pack missing banner (Public copyright-safe edition)
@@ -519,7 +521,7 @@ private fun LiveTab(
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp),
+                    .height(175.dp),
             ) {
                 Column(
                     modifier = Modifier
@@ -665,7 +667,7 @@ private fun LiveTab(
                 .fillMaxWidth()
                 .weight(1f),
         ) {
-            Column(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -674,68 +676,78 @@ private fun LiveTab(
                     Text(
                         text = "LIVE SUBTITLES (${hud.history.size})",
                         color = BrassGold,
-                        fontSize = 10.5.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp,
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        var linesMenu by remember { mutableStateOf(false) }
-                        Checkbox(
-                            checked = autoScroll,
-                            onCheckedChange = { autoScroll = it },
-                            colors = CheckboxDefaults.colors(checkedColor = BrassGold),
-                        )
-                        Text("Scroll", fontSize = 10.sp, color = TextMuted)
-                        Checkbox(
-                            checked = config.logAutoClear,
-                            onCheckedChange = onToggleAutoClear,
-                            colors = CheckboxDefaults.colors(checkedColor = BrassGold),
-                        )
-                        Text("Auto-clear", fontSize = 10.sp, color = TextMuted)
-                        Box {
-                            TextButton(
-                                onClick = { linesMenu = true },
-                                enabled = config.logAutoClear,
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                            ) {
-                                Text(
-                                    "${config.logMaxLines}L ▾",
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = if (config.logAutoClear) BrassGold else TextMuted,
-                                )
-                            }
-                            DropdownMenu(expanded = linesMenu, onDismissRequest = { linesMenu = false }) {
-                                listOf(50, 100, 150, 300, 500).forEach { cap ->
-                                    DropdownMenuItem(
-                                        text = { Text("$cap lines", fontSize = 12.sp) },
-                                        onClick = {
-                                            linesMenu = false
-                                            onSetLogMaxLines(cap)
-                                        },
-                                    )
-                                }
-                            }
-                        }
+                    TextButton(
+                        onClick = onClearHistory,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) {
+                        Text("Clear", fontSize = 11.sp, color = TextMuted)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    var linesMenu by remember { mutableStateOf(false) }
+                    Checkbox(
+                        checked = config.logAutoScroll,
+                        onCheckedChange = onToggleAutoScroll,
+                        colors = CheckboxDefaults.colors(checkedColor = BrassGold),
+                        modifier = Modifier.size(30.dp),
+                    )
+                    Text("Auto-scroll", fontSize = 11.sp, color = TextPrimary)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Checkbox(
+                        checked = config.logAutoClear,
+                        onCheckedChange = onToggleAutoClear,
+                        colors = CheckboxDefaults.colors(checkedColor = BrassGold),
+                        modifier = Modifier.size(30.dp),
+                    )
+                    Text("Auto-clear", fontSize = 11.sp, color = TextPrimary)
+                    Box {
                         TextButton(
-                            onClick = onClearHistory,
+                            onClick = { linesMenu = true },
+                            enabled = config.logAutoClear,
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                         ) {
-                            Text("Clear", fontSize = 10.sp, color = TextMuted)
+                            Text(
+                                "${config.logMaxLines}L ▾",
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = if (config.logAutoClear) BrassGold else TextMuted,
+                            )
+                        }
+                        DropdownMenu(expanded = linesMenu, onDismissRequest = { linesMenu = false }) {
+                            listOf(50, 100, 150, 300, 500).forEach { cap ->
+                                DropdownMenuItem(
+                                    text = { Text("$cap lines", fontSize = 12.sp) },
+                                    onClick = {
+                                        linesMenu = false
+                                        onSetLogMaxLines(cap)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
 
+                Spacer(modifier = Modifier.height(4.dp))
                 val listState = rememberLazyListState()
-                LaunchedEffect(hud.history.size, autoScroll) {
-                    if (autoScroll && hud.history.isNotEmpty()) {
-                        listState.animateScrollToItem(hud.history.size - 1)
+                LaunchedEffect(hud.historyVersion, config.logAutoScroll) {
+                    if (config.logAutoScroll && hud.history.isNotEmpty()) {
+                        listState.animateScrollToItem(hud.history.lastIndex)
                     }
                 }
 
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp),
                 ) {
                     items(hud.history) { line ->
                         SubtitleRow(line)
@@ -755,29 +767,33 @@ private fun SubtitleRow(line: SubtitleLogLine) {
             color = if (line.isNarration) NarratorGold else BrassGold,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.5.sp,
-            modifier = Modifier.padding(top = 4.dp),
+            fontSize = 12.5.sp,
+            lineHeight = 17.sp,
+            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
         )
     } else if (!line.originalText.isNullOrBlank() && line.originalText.trim() != line.text.trim()) {
         Column {
             Text(
                 text = "$ts ${line.originalText}",
-                color = Color(0xFFF2EEE6),
-                fontSize = 13.sp,
+                color = Color(0xFFF5F1E8),
+                fontSize = 14.5.sp,
+                lineHeight = 20.sp,
             )
             Text(
                 text = "↳ ${line.text}",
                 color = TranslationCream,
-                fontSize = 12.sp,
+                fontSize = 13.5.sp,
+                lineHeight = 19.sp,
                 fontStyle = FontStyle.Italic,
-                modifier = Modifier.padding(start = 18.dp, top = 1.dp),
+                modifier = Modifier.padding(start = 18.dp, top = 2.dp),
             )
         }
     } else {
         Text(
             text = "$ts ${line.text}",
-            color = if (line.isNarration) Color(0xFFF2E2BA) else TextPrimary,
-            fontSize = 13.sp,
+            color = if (line.isNarration) Color(0xFFF4E4BE) else TextPrimary,
+            fontSize = 14.5.sp,
+            lineHeight = 20.sp,
         )
     }
 }

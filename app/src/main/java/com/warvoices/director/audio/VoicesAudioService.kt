@@ -79,6 +79,7 @@ data class HudState(
     val bedAnalyzing: Boolean = false,
     val bedAnalysis: BedAnalysis? = null,
     val factions: List<String> = emptyList(),
+    val historyVersion: Long = 0L,
     val history: List<SubtitleLogLine> = emptyList(),
 )
 
@@ -434,6 +435,10 @@ class VoicesAudioService : Service() {
         cmdQueue.add(AudioCommand.SetGapRange(mn, mx))
     }
 
+    fun setLogAutoScroll(enabled: Boolean) {
+        updateConfig { it.copy(logAutoScroll = enabled) }
+    }
+
     fun setLogLimit(autoClear: Boolean, maxLines: Int) {
         val ml = maxLines.coerceIn(10, 2000)
         updateConfig { it.copy(logAutoClear = autoClear, logMaxLines = ml) }
@@ -442,7 +447,10 @@ class VoicesAudioService : Service() {
 
     fun clearHistory() {
         cmdQueue.add(AudioCommand.ClearHistory)
-        _hudState.value = _hudState.value.copy(history = emptyList())
+        _hudState.value = _hudState.value.copy(
+            history = emptyList(),
+            historyVersion = _hudState.value.historyVersion + 1L,
+        )
     }
 
     private fun updateConfig(transform: (VoicesConfig) -> VoicesConfig) {
@@ -501,6 +509,7 @@ class VoicesAudioService : Service() {
         track.play()
 
         val historyDeque = ArrayDeque<SubtitleLogLine>()
+        var historyVersion = _hudState.value.historyVersion
         var logAutoClear = cfg.logAutoClear
         var logMaxLines = cfg.logMaxLines
         var elapsedS = 0.0
@@ -552,7 +561,10 @@ class VoicesAudioService : Service() {
                             logMaxLines = cmd.maxLines
                             while (logAutoClear && historyDeque.size > logMaxLines) historyDeque.removeFirst()
                         }
-                        AudioCommand.ClearHistory -> historyDeque.clear()
+                        AudioCommand.ClearHistory -> {
+                            historyDeque.clear()
+                            historyVersion++
+                        }
                     }
                 }
 
@@ -593,6 +605,7 @@ class VoicesAudioService : Service() {
                         isNarration = sp.isNarration(),
                     )
                     appendHistory(historyDeque, hdrLine, logAutoClear, logMaxLines)
+                    historyVersion++
 
                     val snap = _hudState.value.copy(
                         currentTitle = sp.title,
@@ -607,6 +620,7 @@ class VoicesAudioService : Service() {
                         inPauseGap = false,
                         matchingPoolSize = ev.matchingPoolSize,
                         usedFallbackPool = ev.usedFallbackPool,
+                        historyVersion = historyVersion,
                         history = historyDeque.toList(),
                     )
                     _hudState.value = snap
@@ -632,6 +646,7 @@ class VoicesAudioService : Service() {
                         logAutoClear,
                         logMaxLines,
                     )
+                    historyVersion++
                     addedCue = true
                 }
 
@@ -657,6 +672,7 @@ class VoicesAudioService : Service() {
                         limiterGrDb = tel.grDb,
                         limiterActive = tel.limiting,
                         bedEnabled = liveBedEnabled,
+                        historyVersion = historyVersion,
                         history = if (addedCue) historyDeque.toList() else _hudState.value.history,
                     )
                 }
