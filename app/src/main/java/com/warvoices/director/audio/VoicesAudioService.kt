@@ -1,0 +1,764 @@
+package com.warvoices.director.audio
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
+import android.net.Uri
+import android.os.Binder
+import android.os.IBinder
+import android.os.PowerManager
+import android.support.v4.media.MediaMetadataCompat
+import android.support.v4.media.session.MediaSessionCompat
+import android.support.v4.media.session.PlaybackStateCompat
+import androidx.core.app.NotificationCompat
+import com.warvoices.director.MainActivity
+import com.warvoices.director.R
+import com.warvoices.director.engine.BedAnalysis
+import com.warvoices.director.engine.DirectorConfig
+import com.warvoices.director.engine.DirectorFilter
+import com.warvoices.director.engine.Front
+import com.warvoices.director.engine.INTERNAL_SR
+import com.warvoices.director.engine.Manifest
+import com.warvoices.director.engine.MixEngine
+import com.warvoices.director.engine.SpeechDirector
+import com.warvoices.director.engine.SpeechRole
+import com.warvoices.director.engine.SubtitleCue
+import com.warvoices.director.engine.VoicesConfig
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.ArrayDeque
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.random.Random
+
+data class SubtitleLogLine(
+    val timestampS: Double,
+    val faction: String,
+    val originalText: String?,
+    val text: String,
+    val isHeader: Boolean,
+    val isNarration: Boolean,
+)
+
+data class HudState(
+    val isRunning: Boolean = false,
+    val paused: Boolean = false,
+    val elapsedS: Double = 0.0,
+    val seed: Long = 0L,
+    val hasPack: Boolean = false,
+    val packError: String? = null,
+    val currentTitle: String = "Ready",
+    val currentOperation: String = "",
+    val currentMap: String = "",
+    val currentFaction: String = "",
+    val currentLanguage: String = "",
+    val currentFront: Front = Front.WESTERN,
+    val currentRole: SpeechRole = SpeechRole.BRIEFING,
+    val clipElapsedS: Double = 0.0,
+    val clipDurationS: Double = 0.0,
+    val inPauseGap: Boolean = false,
+    val matchingPoolSize: Int = 0,
+    val usedFallbackPool: Boolean = false,
+    val peakLDbfs: Float = -60f,
+    val peakRDbfs: Float = -60f,
+    val limiterGrDb: Float = 0f,
+    val limiterActive: Boolean = false,
+    val bedEnabled: Boolean = false,
+    val bedError: String? = null,
+    val bedAnalyzing: Boolean = false,
+    val bedAnalysis: BedAnalysis? = null,
+    val factions: List<String> = emptyList(),
+    val history: List<SubtitleLogLine> = emptyList(),
+)
+
+private sealed class AudioCommand {
+    data object SkipSpeech : AudioCommand()
+    data object NextFront : AudioCommand()
+    data class SetFilter(val filter: DirectorFilter) : AudioCommand()
+    data class SetNarratorBridges(val enabled: Boolean, val speechesPerFront: Int) : AudioCommand()
+    data class SetGapRange(val minS: Float, val maxS: Float) : AudioCommand()
+    data class SwapBed(val source: String?) : AudioCommand()
+    data class SetLogLimit(val autoClear: Boolean, val maxLines: Int) : AudioCommand()
+    data object ClearHistory : AudioCommand()
+}
+
+class VoicesAudioService : Service() {
+    inner class LocalBinder : Binder() {
+        val service: VoicesAudioService get() = this@VoicesAudioService
+    }
+
+    private val binder = LocalBinder()
+    private val _hudState = MutableStateFlow(HudState())
+    val hudState: StateFlow<HudState> = _hudState.asStateFlow()
+
+    @Volatile var currentConfig: VoicesConfig = VoicesConfig()
+        private set
+
+    @Volatile var currentManifest: Manifest? = null
+        private set
+
+    @Volatile var currentPack: PackSource? = null
+        private set
+
+    private val cmdQueue = ConcurrentLinkedQueue<AudioCommand>()
+    private val running = AtomicBoolean(false)
+    private val paused = AtomicBoolean(false)
+    private var workerThread: Thread? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private lateinit var mediaSession: MediaSessionCompat
+    private lateinit var audioManager: AudioManager
+    private var focusRequest: AudioFocusRequest? = null
+
+    @Volatile private var liveSpeechVol = 1.0f
+    @Volatile private var liveBedVol = 0.25f
+    @Volatile private var liveBedEnabled = false
+
+    companion object {
+        private const val CHANNEL_ID = "war_voices_playback"
+        private const val NOTIF_ID = 4201
+        private const val ACTION_PLAY_PAUSE = "com.warvoices.director.PLAY_PAUSE"
+        private const val ACTION_SKIP = "com.warvoices.director.SKIP"
+        private const val ACTION_NEXT_FRONT = "com.warvoices.director.NEXT_FRONT"
+        private const val ACTION_TOGGLE_BED = "com.warvoices.director.TOGGLE_BED"
+        private const val ACTION_STOP = "com.warvoices.director.STOP"
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        currentConfig = ConfigStore.load(this)
+        liveSpeechVol = currentConfig.speechVol
+        liveBedVol = currentConfig.bedVol
+        liveBedEnabled = currentConfig.bedEnabled
+
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        createNotificationChannel()
+        mediaSession = MediaSessionCompat(this, "WarVoicesDirector").apply {
+            setCallback(object : MediaSessionCompat.Callback() {
+                override fun onPlay() { setPaused(false) }
+                override fun onPause() { setPaused(true) }
+                override fun onSkipToNext() { skipSpeech() }
+                override fun onStop() { stopEngine() }
+            })
+            isActive = true
+        }
+
+        // Load manifest immediately so UI filters work before playback starts
+        reloadPack()
+    }
+
+    override fun onBind(intent: Intent?): IBinder = binder
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_PLAY_PAUSE -> togglePause()
+            ACTION_SKIP -> skipSpeech()
+            ACTION_NEXT_FRONT -> nextFront()
+            ACTION_TOGGLE_BED -> toggleBed()
+            ACTION_STOP -> {
+                stopEngine()
+                stopSelf()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        stopEngine()
+        mediaSession.release()
+        super.onDestroy()
+    }
+
+    fun reloadPack(customUri: String? = currentConfig.customPackUri): Boolean {
+        val pack: PackSource? = when {
+            !customUri.isNullOrBlank() -> PackSource.SafFolder(Uri.parse(customUri))
+            hasBundledManifest(this) -> PackSource.BundledAssets
+            else -> null
+        }
+        if (pack == null) {
+            currentPack = null
+            currentManifest = null
+            _hudState.value = _hudState.value.copy(
+                hasPack = false,
+                packError = null,
+                factions = emptyList(),
+            )
+            return false
+        }
+
+        return try {
+            val mf = loadManifest(this, pack)
+            currentPack = pack
+            currentManifest = mf
+            _hudState.value = _hudState.value.copy(
+                hasPack = true,
+                packError = null,
+                factions = mf.factions,
+                matchingPoolSize = mf.speeches.count { !it.isNarration() },
+            )
+            true
+        } catch (e: Exception) {
+            currentPack = null
+            currentManifest = null
+            _hudState.value = _hudState.value.copy(
+                hasPack = false,
+                packError = e.message ?: "Failed to load manifest.json",
+                factions = emptyList(),
+            )
+            false
+        }
+    }
+
+    fun startPlaybackIfNeeded() {
+        if (running.get()) {
+            setPaused(false)
+            return
+        }
+        val mf = currentManifest
+        val pack = currentPack
+        if (mf == null || pack == null) {
+            if (!reloadPack()) return
+        }
+        val manifest = currentManifest ?: return
+        val packSource = currentPack ?: return
+
+        requestAudioFocus()
+        acquireWakeLock()
+        running.set(true)
+        paused.set(false)
+
+        val seed = Random.nextLong()
+        val intent = Intent(this, VoicesAudioService::class.java)
+        startForegroundService(intent)
+        startForeground(NOTIF_ID, buildNotification("Initializing...", "", false))
+
+        workerThread = Thread({
+            runAudioLoop(manifest, packSource, seed)
+        }, "war-voices-audio").apply {
+            priority = Thread.MAX_PRIORITY - 1
+            start()
+        }
+    }
+
+    fun stopEngine() {
+        running.set(false)
+        paused.set(false)
+        workerThread?.interrupt()
+        workerThread?.join(1500)
+        workerThread = null
+        releaseWakeLock()
+        abandonAudioFocus()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        _hudState.value = _hudState.value.copy(isRunning = false, paused = false, peakLDbfs = -60f, peakRDbfs = -60f)
+    }
+
+    fun togglePause() {
+        if (!running.get()) {
+            startPlaybackIfNeeded()
+        } else {
+            setPaused(!paused.get())
+        }
+    }
+
+    fun setPaused(p: Boolean) {
+        paused.set(p)
+        _hudState.value = _hudState.value.copy(paused = p)
+        val st = _hudState.value
+        updateMediaSession(st)
+        updateNotification(st)
+    }
+
+    fun skipSpeech() {
+        cmdQueue.add(AudioCommand.SkipSpeech)
+    }
+
+    fun nextFront() {
+        if (!running.get()) {
+            startPlaybackIfNeeded()
+        } else {
+            cmdQueue.add(AudioCommand.NextFront)
+        }
+    }
+
+    fun toggleBed() {
+        val next = !currentConfig.bedEnabled
+        updateConfig { it.copy(bedEnabled = next) }
+        liveBedEnabled = next
+        _hudState.value = _hudState.value.copy(bedEnabled = next)
+        val st = _hudState.value
+        updateNotification(st)
+    }
+
+    fun updateSpeechVol(vol: Float, applyRatio: Boolean = true) {
+        val v = vol.coerceIn(0f, 1.5f)
+        liveSpeechVol = v
+        updateConfig { cfg ->
+            if (applyRatio && cfg.volumeRatioLock) {
+                val bv = (v * cfg.bedToSpeechRatio).coerceIn(0f, 1f)
+                liveBedVol = bv
+                cfg.copy(speechVol = v, bedVol = bv)
+            } else {
+                cfg.copy(speechVol = v)
+            }
+        }
+    }
+
+    fun updateBedVol(vol: Float) {
+        val bv = vol.coerceIn(0f, 1f)
+        liveBedVol = bv
+        updateConfig { cfg ->
+            val newRatio = if (cfg.volumeRatioLock && cfg.speechVol > 0.01f) {
+                (bv / cfg.speechVol).coerceIn(0f, 1.5f)
+            } else cfg.bedToSpeechRatio
+            cfg.copy(bedVol = bv, bedToSpeechRatio = newRatio)
+        }
+    }
+
+    fun toggleRatioLock() {
+        updateConfig { cfg ->
+            val locked = !cfg.volumeRatioLock
+            val ratio = if (locked && cfg.speechVol > 0.01f) {
+                (cfg.bedVol / cfg.speechVol).coerceIn(0f, 1.5f)
+            } else cfg.bedToSpeechRatio
+            cfg.copy(volumeRatioLock = locked, bedToSpeechRatio = ratio)
+        }
+    }
+
+    fun resetOptimalVolumes() {
+        val opt = _hudState.value.bedAnalysis?.optimalBedVol ?: 0.25f
+        liveSpeechVol = 1.0f
+        liveBedVol = opt.coerceIn(0f, 1f)
+        updateConfig {
+            it.copy(
+                speechVol = 1.0f,
+                bedVol = liveBedVol,
+                volumeRatioLock = true,
+                bedToSpeechRatio = opt.coerceIn(0f, 1.5f),
+            )
+        }
+    }
+
+    fun selectBed(source: String?) {
+        updateConfig { it.copy(selectedBed = source) }
+        cmdQueue.add(AudioCommand.SwapBed(source))
+        if (source != null && currentConfig.autoAnalyzeBed) {
+            analyzeSelectedBed(apply = true)
+        }
+    }
+
+    fun analyzeSelectedBed(apply: Boolean) {
+        val src = currentConfig.selectedBed ?: return
+        if (_hudState.value.bedAnalyzing) return
+        _hudState.value = _hudState.value.copy(bedAnalyzing = true, bedError = null)
+        Thread({
+            try {
+                val res = analyzeBedFile(this, src)
+                if (apply) {
+                    val bv = (currentConfig.speechVol * res.optimalBedVol).coerceIn(0f, 1f)
+                    liveBedVol = bv
+                    updateConfig {
+                        it.copy(
+                            volumeRatioLock = true,
+                            bedToSpeechRatio = res.optimalBedVol.coerceIn(0f, 1.5f),
+                            bedVol = bv,
+                        )
+                    }
+                }
+                _hudState.value = _hudState.value.copy(bedAnalyzing = false, bedAnalysis = res, bedError = null)
+            } catch (e: Exception) {
+                _hudState.value = _hudState.value.copy(bedAnalyzing = false, bedError = e.message)
+            }
+        }, "war-voices-bed-analyze").start()
+    }
+
+    fun setFilters(frontId: String, faction: String, englishOnly: Boolean) {
+        updateConfig { it.copy(frontFilter = frontId, factionFilter = faction, englishOnly = englishOnly) }
+        cmdQueue.add(AudioCommand.SetFilter(DirectorFilter.fromConfig(frontId, faction, englishOnly)))
+    }
+
+    fun setNarratorBridges(enabled: Boolean, speechesPerFront: Int = currentConfig.speechesPerFront) {
+        val spf = speechesPerFront.coerceIn(1, 10)
+        updateConfig { it.copy(narratorBridges = enabled, speechesPerFront = spf) }
+        cmdQueue.add(AudioCommand.SetNarratorBridges(enabled, spf))
+    }
+
+    fun setGapMax(maxS: Float) {
+        val mx = maxS.coerceIn(0f, 15f)
+        val mn = (mx * 0.4f).coerceIn(0f, mx)
+        updateConfig { it.copy(gapMinS = mn, gapMaxS = mx) }
+        cmdQueue.add(AudioCommand.SetGapRange(mn, mx))
+    }
+
+    fun setLogLimit(autoClear: Boolean, maxLines: Int) {
+        val ml = maxLines.coerceIn(10, 2000)
+        updateConfig { it.copy(logAutoClear = autoClear, logMaxLines = ml) }
+        cmdQueue.add(AudioCommand.SetLogLimit(autoClear, ml))
+    }
+
+    fun clearHistory() {
+        cmdQueue.add(AudioCommand.ClearHistory)
+        _hudState.value = _hudState.value.copy(history = emptyList())
+    }
+
+    private fun updateConfig(transform: (VoicesConfig) -> VoicesConfig) {
+        val updated = transform(currentConfig).sanitized()
+        currentConfig = updated
+        ConfigStore.save(this, updated)
+    }
+
+    private fun runAudioLoop(manifest: Manifest, pack: PackSource, seed: Long) {
+        val cfg = currentConfig
+        val director = SpeechDirector(
+            manifest,
+            DirectorConfig(
+                seed = seed,
+                filter = DirectorFilter.fromConfig(cfg.frontFilter, cfg.factionFilter, cfg.englishOnly),
+                gapMinS = cfg.gapMinS,
+                gapMaxS = cfg.gapMaxS,
+                narratorBridges = cfg.narratorBridges,
+                speechesPerFront = cfg.speechesPerFront,
+            ),
+        )
+
+        var bedError: String? = null
+        val initBed = cfg.selectedBed?.let { src ->
+            runCatching { openBedSource(this, src) }.getOrElse {
+                bedError = it.message
+                null
+            }
+        }
+        val mix = MixEngine(initBed, liveSpeechVol, liveBedVol, liveBedEnabled)
+
+        val minBuf = AudioTrack.getMinBufferSize(
+            INTERNAL_SR,
+            AudioFormat.CHANNEL_OUT_STEREO,
+            AudioFormat.ENCODING_PCM_FLOAT,
+        ).coerceAtLeast(INTERNAL_SR / 2)
+
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setSampleRate(INTERNAL_SR)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                    .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                    .build()
+            )
+            .setBufferSizeInBytes(minBuf * 2)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+
+        track.play()
+
+        val historyDeque = ArrayDeque<SubtitleLogLine>()
+        var logAutoClear = cfg.logAutoClear
+        var logMaxLines = cfg.logMaxLines
+        var elapsedS = 0.0
+        var activeFaction = ""
+        var activeIsNarration = false
+        var activeCues: List<SubtitleCue> = emptyList()
+        var nextCueIdx = 0
+        val blockFrames = 1024
+        val block = FloatArray(blockFrames * 2)
+        val outPair = FloatArray(2)
+        var lastUiMs = 0L
+
+        _hudState.value = _hudState.value.copy(
+            isRunning = true,
+            paused = false,
+            seed = seed,
+            bedEnabled = liveBedEnabled,
+            bedError = bedError,
+            factions = manifest.factions,
+        )
+
+        try {
+            while (running.get()) {
+                while (true) {
+                    val cmd = cmdQueue.poll() ?: break
+                    when (cmd) {
+                        AudioCommand.SkipSpeech -> mix.skipCurrentSpeech()
+                        AudioCommand.NextFront -> {
+                            director.triggerNextFront()
+                            mix.skipCurrentSpeech()
+                        }
+                        is AudioCommand.SetFilter -> {
+                            director.setFilter(cmd.filter)
+                            _hudState.value = _hudState.value.copy(matchingPoolSize = director.matchingIndices().size)
+                        }
+                        is AudioCommand.SetNarratorBridges -> director.setNarratorBridges(cmd.enabled, cmd.speechesPerFront)
+                        is AudioCommand.SetGapRange -> director.setGapRange(cmd.minS, cmd.maxS)
+                        is AudioCommand.SwapBed -> {
+                            val newBed = cmd.source?.let { src ->
+                                runCatching { openBedSource(this, src) }.getOrElse {
+                                    _hudState.value = _hudState.value.copy(bedError = it.message)
+                                    null
+                                }
+                            }
+                            mix.swapBed(newBed)
+                        }
+                        is AudioCommand.SetLogLimit -> {
+                            logAutoClear = cmd.autoClear
+                            logMaxLines = cmd.maxLines
+                            while (logAutoClear && historyDeque.size > logMaxLines) historyDeque.removeFirst()
+                        }
+                        AudioCommand.ClearHistory -> historyDeque.clear()
+                    }
+                }
+
+                mix.speechVol = liveSpeechVol
+                mix.bedVol = liveBedVol
+                mix.bedEnabled = liveBedEnabled
+
+                if (paused.get()) {
+                    Thread.sleep(25)
+                    continue
+                }
+
+                if (mix.isSpeechFinished()) {
+                    val ev = director.nextSpeech()
+                    val sp = ev.speech
+                    val stereo = runCatching { decodeClipStereo48k(this, pack, sp.clipPath) }
+                        .getOrElse { FloatArray(INTERNAL_SR) }
+                    mix.loadSpeechBuffer(stereo, ev.postGapMs)
+                    activeFaction = sp.faction
+                    activeIsNarration = sp.isNarration()
+                    activeCues = sp.cues
+                    nextCueIdx = 0
+
+                    val hdrLine = SubtitleLogLine(
+                        timestampS = elapsedS,
+                        faction = if (sp.isNarration()) "NARRATOR" else sp.faction,
+                        originalText = null,
+                        text = "— ${sp.operation} | ${sp.map} (${sp.language}, ${sp.role.displayName}) —",
+                        isHeader = true,
+                        isNarration = sp.isNarration(),
+                    )
+                    appendHistory(historyDeque, hdrLine, logAutoClear, logMaxLines)
+
+                    val snap = _hudState.value.copy(
+                        currentTitle = sp.title,
+                        currentOperation = sp.operation,
+                        currentMap = sp.map,
+                        currentFaction = sp.faction,
+                        currentLanguage = sp.language,
+                        currentFront = sp.front,
+                        currentRole = sp.role,
+                        clipElapsedS = 0.0,
+                        clipDurationS = stereo.size / 2.0 / INTERNAL_SR,
+                        inPauseGap = false,
+                        matchingPoolSize = ev.matchingPoolSize,
+                        usedFallbackPool = ev.usedFallbackPool,
+                        history = historyDeque.toList(),
+                    )
+                    _hudState.value = snap
+                    updateMediaSession(snap)
+                    updateNotification(snap)
+                }
+
+                val clipElapsed = mix.speechPosFrames().toDouble() / INTERNAL_SR
+                var addedCue = false
+                while (nextCueIdx < activeCues.size && activeCues[nextCueIdx].startS <= clipElapsed) {
+                    val cue = activeCues[nextCueIdx++]
+                    if (cue.text.isBlank() && cue.originalText.isNullOrBlank()) continue
+                    appendHistory(
+                        historyDeque,
+                        SubtitleLogLine(
+                            timestampS = elapsedS,
+                            faction = activeFaction,
+                            originalText = cue.originalText,
+                            text = cue.text,
+                            isHeader = false,
+                            isNarration = activeIsNarration,
+                        ),
+                        logAutoClear,
+                        logMaxLines,
+                    )
+                    addedCue = true
+                }
+
+                for (i in 0 until blockFrames) {
+                    mix.nextFrame48k(outPair)
+                    block[i * 2] = outPair[0]
+                    block[i * 2 + 1] = outPair[1]
+                }
+                track.write(block, 0, block.size, AudioTrack.WRITE_BLOCKING)
+                elapsedS += blockFrames.toDouble() / INTERNAL_SR
+
+                val now = System.currentTimeMillis()
+                if (addedCue || now - lastUiMs >= 65L) {
+                    lastUiMs = now
+                    val tel = mix.limiter.takeTelemetry()
+                    _hudState.value = _hudState.value.copy(
+                        elapsedS = elapsedS,
+                        clipElapsedS = mix.speechPosFrames().toDouble() / INTERNAL_SR,
+                        clipDurationS = mix.speechLenFrames().toDouble() / INTERNAL_SR,
+                        inPauseGap = mix.inPauseGap(),
+                        peakLDbfs = tel.peakLDbfs,
+                        peakRDbfs = tel.peakRDbfs,
+                        limiterGrDb = tel.grDb,
+                        limiterActive = tel.limiting,
+                        bedEnabled = liveBedEnabled,
+                        history = if (addedCue) historyDeque.toList() else _hudState.value.history,
+                    )
+                }
+            }
+        } catch (_: InterruptedException) {
+            // graceful shutdown
+        } finally {
+            runCatching { track.stop() }
+            runCatching { track.release() }
+            mix.close()
+        }
+    }
+
+    private fun appendHistory(
+        deque: ArrayDeque<SubtitleLogLine>,
+        line: SubtitleLogLine,
+        autoClear: Boolean,
+        maxLines: Int,
+    ) {
+        deque.addLast(line)
+        val cap = if (autoClear) maxLines else 5000
+        while (deque.size > cap) deque.removeFirst()
+    }
+
+    private fun createNotificationChannel() {
+        val mgr = getSystemService(NotificationManager::class.java)
+        val ch = NotificationChannel(
+            CHANNEL_ID,
+            "War Voices Playback",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = "Controls for continuous pre-battle speech playback"
+            setShowBadge(false)
+        }
+        mgr.createNotificationChannel(ch)
+    }
+
+    private fun servicePendingIntent(action: String, code: Int): PendingIntent {
+        val intent = Intent(this, VoicesAudioService::class.java).setAction(action)
+        return PendingIntent.getService(
+            this,
+            code,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun buildNotification(title: String, subtitle: String, isPaused: Boolean): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val playPauseIcon = if (isPaused) R.drawable.ic_media_play else R.drawable.ic_media_pause
+        val bedIcon = if (liveBedEnabled) R.drawable.ic_media_bed_on else R.drawable.ic_media_bed_off
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_voices)
+            .setContentTitle(title)
+            .setContentText(subtitle)
+            .setContentIntent(openIntent)
+            .setOngoing(!isPaused)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .addAction(playPauseIcon, if (isPaused) "Resume" else "Pause", servicePendingIntent(ACTION_PLAY_PAUSE, 1))
+            .addAction(R.drawable.ic_media_skip, "Next", servicePendingIntent(ACTION_SKIP, 2))
+            .addAction(R.drawable.ic_media_front, "Next Front", servicePendingIntent(ACTION_NEXT_FRONT, 3))
+            .addAction(bedIcon, "Bed", servicePendingIntent(ACTION_TOGGLE_BED, 4))
+            .addAction(R.drawable.ic_media_stop, "Stop", servicePendingIntent(ACTION_STOP, 5))
+            .setStyle(
+                androidx.media.app.NotificationCompat.MediaStyle()
+                    .setMediaSession(mediaSession.sessionToken)
+                    .setShowActionsInCompactView(0, 1, 2)
+            )
+            .build()
+    }
+
+    private fun updateNotification(st: HudState) {
+        if (!running.get()) return
+        val title = if (st.currentRole == SpeechRole.NARRATION) {
+            "NARRATOR · ${st.currentFront.displayName}"
+        } else {
+            "${st.currentFaction} · ${st.currentMap}"
+        }
+        val subtitle = "${st.currentOperation} (${st.currentLanguage})"
+        val mgr = getSystemService(NotificationManager::class.java)
+        mgr.notify(NOTIF_ID, buildNotification(title, subtitle, st.paused))
+    }
+
+    private fun updateMediaSession(st: HudState) {
+        val state = if (st.paused) PlaybackStateCompat.STATE_PAUSED else PlaybackStateCompat.STATE_PLAYING
+        mediaSession.setPlaybackState(
+            PlaybackStateCompat.Builder()
+                .setActions(
+                    PlaybackStateCompat.ACTION_PLAY or
+                        PlaybackStateCompat.ACTION_PAUSE or
+                        PlaybackStateCompat.ACTION_PLAY_PAUSE or
+                        PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                        PlaybackStateCompat.ACTION_STOP
+                )
+                .setState(state, (st.clipElapsedS * 1000).toLong(), 1.0f)
+                .build()
+        )
+        mediaSession.setMetadata(
+            MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, st.currentTitle)
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, st.currentFaction)
+                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, st.currentFront.displayName)
+                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, (st.clipDurationS * 1000).toLong())
+                .build()
+        )
+    }
+
+    private fun requestAudioFocus() {
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener { change ->
+                when (change) {
+                    AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> setPaused(true)
+                }
+            }
+            .build()
+        focusRequest = req
+        audioManager.requestAudioFocus(req)
+    }
+
+    private fun abandonAudioFocus() {
+        focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        focusRequest = null
+    }
+
+    private fun acquireWakeLock() {
+        val pm = getSystemService(PowerManager::class.java)
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WarVoices::PlaybackLock").apply {
+            setReferenceCounted(false)
+            acquire(12 * 60 * 60 * 1000L)
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching { wakeLock?.release() }
+        wakeLock = null
+    }
+}

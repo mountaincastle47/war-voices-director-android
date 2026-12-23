@@ -1,0 +1,33 @@
+# Android / Gradle build outputs
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/dist/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# Release signing keys & temp scripts
+*.jks
+*.keystore
+_transcode_opus.py
+
+# Copyrighted / private bundled audio assets (NEVER commit to public repo)
+/app/src/bundled/
+/app/src/main/assets/clips/
+/app/src/main/assets/beds/
+/app/src/main/assets/manifest.json
+*.opus
+*.flac
+*.ogg
+*.wav
+*.mp3
+*.m4a
+*.transcript.txt
+*.apk
+*.aab
+SHA256SUMS*.txt

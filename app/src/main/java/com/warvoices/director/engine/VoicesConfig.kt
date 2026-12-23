@@ -1,0 +1,45 @@
+package com.warvoices.director.engine
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class VoicesConfig(
+    val speechVol: Float = 1.0f,
+    val bedVol: Float = 0.25f,
+    val bedEnabled: Boolean = false,
+    val selectedBed: String? = null,
+    val volumeRatioLock: Boolean = true,
+    val bedToSpeechRatio: Float = 0.25f,
+    val autoAnalyzeBed: Boolean = true,
+    val frontFilter: String = "all",
+    val factionFilter: String = "all",
+    val englishOnly: Boolean = false,
+    val narratorBridges: Boolean = true,
+    val speechesPerFront: Int = 3,
+    val gapMinS: Float = 2.0f,
+    val gapMaxS: Float = 5.0f,
+    val logAutoClear: Boolean = true,
+    val logMaxLines: Int = 150,
+    val customPackUri: String? = null,
+) {
+    fun sanitized(): VoicesConfig {
+        val sv = if (speechVol.isFinite()) speechVol.coerceIn(0.0f, 1.5f) else 1.0f
+        val bv = if (bedVol.isFinite()) bedVol.coerceIn(0.0f, 1.0f) else 0.25f
+        val ratio = if (bedToSpeechRatio.isFinite()) bedToSpeechRatio.coerceIn(0.0f, 1.5f) else 0.25f
+        val gMin = if (gapMinS.isFinite()) gapMinS.coerceIn(0.0f, 15.0f) else 2.0f
+        val gMax = if (gapMaxS.isFinite()) gapMaxS.coerceIn(gMin, 20.0f) else gMin.coerceAtLeast(5.0f)
+        val front = frontFilter.trim().ifEmpty { "all" }
+        val faction = factionFilter.trim().ifEmpty { "all" }
+        return copy(
+            speechVol = sv,
+            bedVol = bv,
+            bedToSpeechRatio = ratio,
+            frontFilter = front,
+            factionFilter = faction,
+            speechesPerFront = speechesPerFront.coerceIn(1, 10),
+            gapMinS = gMin,
+            gapMaxS = gMax,
+            logMaxLines = logMaxLines.coerceIn(10, 2000),
+        )
+    }
+}

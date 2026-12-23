@@ -1,0 +1,53 @@
+{
+  "version": 2,
+  "sample_rate": 48000,
+  "channels": 2,
+  "speeches": [
+    {
+      "id": "example_narrator_intro",
+      "title": "Example Operation: Sector One (Narrator Intro)",
+      "operation": "Example Operation",
+      "map": "Sector One",
+      "faction": "Narrator",
+      "language": "English",
+      "front": "western",
+      "role": "narration",
+      "source_video": "custom",
+      "clip_path": "clips/example_narrator_intro.opus",
+      "duration_s": 12.0,
+      "cues": [
+        {
+          "start_s": 0.0,
+          "end_s": 6.0,
+          "text": "Dawn breaks across the ridge as both formations prepare for the advance."
+        },
+        {
+          "start_s": 6.0,
+          "end_s": 12.0,
+          "text": "Replace this file with your own licensed or public-domain speech pack."
+        }
+      ]
+    },
+    {
+      "id": "example_bilingual_speech",
+      "title": "Example Operation: Sector One (Example Faction)",
+      "operation": "Example Operation",
+      "map": "Sector One",
+      "faction": "Example Faction",
+      "language": "German",
+      "front": "western",
+      "role": "attacker",
+      "source_video": "custom",
+      "clip_path": "clips/example_bilingual_speech.opus",
+      "duration_s": 8.0,
+      "cues": [
+        {
+          "start_s": 0.0,
+          "end_s": 8.0,
+          "original_text": "Vorwärts, Kameraden! Halten wir die Stellung!",
+          "text": "Forward, comrades! Hold the line!"
+        }
+      ]
+    }
+  ]
+}

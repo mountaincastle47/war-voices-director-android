@@ -1,0 +1,166 @@
+package com.warvoices.director
+
+import com.warvoices.director.engine.DirectorConfig
+import com.warvoices.director.engine.DirectorFilter
+import com.warvoices.director.engine.Front
+import com.warvoices.director.engine.Manifest
+import com.warvoices.director.engine.Speech
+import com.warvoices.director.engine.SpeechDirector
+import com.warvoices.director.engine.SpeechRole
+import com.warvoices.director.engine.SubtitleCue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ManifestAndDirectorTest {
+    private fun syntheticManifest(count: Int): Manifest {
+        val fronts = listOf(Front.WESTERN, Front.ITALIAN, Front.EASTERN, Front.MIDDLE_EAST, Front.AIR_ASSAULT)
+        val factions = listOf(
+            "British Empire" to "English",
+            "German Empire" to "German",
+            "Kingdom of Italy" to "Italian",
+            "Ottoman Empire" to "Turkish",
+            "Russian Empire" to "Russian",
+        )
+        val speeches = (0 until count).map { i ->
+            val (fac, lang) = factions[i % factions.size]
+            Speech(
+                id = "sp_$i",
+                title = "Speech $i",
+                operation = "Op ${i / 2}",
+                map = "Map $i",
+                faction = fac,
+                language = lang,
+                front = fronts[i % fronts.size],
+                role = if (i % 2 == 0) SpeechRole.ATTACKER else SpeechRole.DEFENDER,
+                sourceVideo = "test",
+                clipPath = "clips/sp_$i.opus",
+                durationS = 20.0,
+                cues = listOf(SubtitleCue(0.0, 5.0, if (lang != "English") "Orig $i" else null, "Text $i")),
+            )
+        }
+        return Manifest(version = 2, sampleRate = 48_000, channels = 2, speeches = speeches).validateAndIndex()
+    }
+
+    @Test
+    fun manifestParsesBilingualAndExcludesNarratorFromFactions() {
+        val raw = """
+            {
+              "version": 2,
+              "sample_rate": 48000,
+              "channels": 2,
+              "speeches": [
+                {
+                  "id": "narr_1",
+                  "title": "Intro",
+                  "operation": "Op",
+                  "map": "Map",
+                  "faction": "Narrator",
+                  "language": "English",
+                  "front": "western",
+                  "role": "narration",
+                  "clip_path": "clips/narr_1.opus",
+                  "duration_s": 12.0,
+                  "cues": [{ "start_s": 0.0, "end_s": 6.0, "text": "Historical intro." }]
+                },
+                {
+                  "id": "de_1",
+                  "title": "German",
+                  "operation": "Op",
+                  "map": "Map",
+                  "faction": "German Empire",
+                  "language": "German",
+                  "front": "western",
+                  "role": "attacker",
+                  "clip_path": "clips/de_1.opus",
+                  "duration_s": 18.0,
+                  "cues": [{ "start_s": 0.0, "end_s": 8.0, "original_text": "Vorwärts!", "text": "Forward!" }]
+                }
+              ]
+            }
+        """.trimIndent()
+        val m = Manifest.parseJson(raw)
+        assertEquals(2, m.speeches.size)
+        assertEquals(listOf("German Empire"), m.factions)
+        assertTrue(m.speeches[0].isNarration())
+        assertEquals("Vorwärts!", m.speeches[1].cues[0].originalText)
+        assertEquals("Forward!", m.speeches[1].cues[0].text)
+    }
+
+    @Test
+    fun shuffleBagCycles100PercentAcross5Seeds() {
+        val m = syntheticManifest(20)
+        for (seed in listOf(1L, 42L, 1337L, 20261224L, 999_999L)) {
+            val dir = SpeechDirector(m, DirectorConfig(seed = seed, narratorBridges = false))
+            val seen = HashSet<Int>()
+            var prev = -1
+            repeat(20) {
+                val ev = dir.nextSpeech()
+                assertNotEquals(prev, ev.speechIdx)
+                assertTrue("Repeated early for seed=$seed", seen.add(ev.speechIdx))
+                prev = ev.speechIdx
+            }
+            assertEquals(20, seen.size)
+        }
+    }
+
+    @Test
+    fun narratorBridgesTransitionBetweenFrontsAndRespectTriggerNextFront() {
+        val base = syntheticManifest(10).speeches.toMutableList()
+        for ((i, fr) in listOf(Front.WESTERN, Front.ITALIAN, Front.EASTERN).withIndex()) {
+            base.add(
+                Speech(
+                    id = "narr_$i",
+                    title = "${fr.displayName} Intro",
+                    operation = "Op",
+                    map = "Map",
+                    faction = "Narrator",
+                    language = "English",
+                    front = fr,
+                    role = SpeechRole.NARRATION,
+                    clipPath = "clips/narr_$i.opus",
+                    durationS = 15.0,
+                ),
+            )
+        }
+        val m = Manifest(version = 2, sampleRate = 48_000, channels = 2, speeches = base).validateAndIndex()
+        val dir = SpeechDirector(m, DirectorConfig(seed = 99L, narratorBridges = true, speechesPerFront = 2))
+
+        val e0 = dir.nextSpeech()
+        val e1 = dir.nextSpeech()
+        val e2 = dir.nextSpeech()
+        if (e0.speech.isNarration()) {
+            assertEquals(e0.speech.front, e1.speech.front)
+            assertFalse(e1.speech.isNarration())
+            assertEquals(e0.speech.front, e2.speech.front)
+            assertFalse(e2.speech.isNarration())
+        }
+
+        val prevFront = e2.speech.front
+        dir.triggerNextFront()
+        val e3 = dir.nextSpeech()
+        assertNotEquals(prevFront, e3.speech.front)
+    }
+
+    @Test
+    fun filtersAndEmptyFilterFallbackAndDeterminism() {
+        val m = syntheticManifest(20)
+        val d1 = SpeechDirector(m, DirectorConfig(seed = 12345L, narratorBridges = false, filter = DirectorFilter(englishOnly = true)))
+        val d2 = SpeechDirector(m, DirectorConfig(seed = 12345L, narratorBridges = false, filter = DirectorFilter(englishOnly = true)))
+        repeat(8) {
+            val a = d1.nextSpeech()
+            val b = d2.nextSpeech()
+            assertEquals(a.speech.id, b.speech.id)
+            assertEquals(a.postGapMs, b.postGapMs)
+            assertTrue(a.speech.isEnglish())
+            assertFalse(a.usedFallbackPool)
+        }
+
+        d1.setFilter(DirectorFilter(front = Front.WESTERN, faction = "Ottoman Empire", englishOnly = true))
+        val fb = d1.nextSpeech()
+        assertTrue(fb.usedFallbackPool)
+        assertEquals(20, fb.matchingPoolSize)
+    }
+}
