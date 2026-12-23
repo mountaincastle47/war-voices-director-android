@@ -16,6 +16,7 @@ import android.net.Uri
 import android.os.Binder
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -199,14 +200,17 @@ class VoicesAudioService : Service() {
             val mf = loadManifest(this, pack)
             currentPack = pack
             currentManifest = mf
+            val nonNarr = mf.speeches.count { !it.isNarration() }
+            Log.i("WarVoices", "Loaded pack (${pack.javaClass.simpleName}): ${mf.speeches.size} total clips ($nonNarr officer/victory, ${mf.speeches.size - nonNarr} narrator)")
             _hudState.value = _hudState.value.copy(
                 hasPack = true,
                 packError = null,
                 factions = mf.factions,
-                matchingPoolSize = mf.speeches.count { !it.isNarration() },
+                matchingPoolSize = nonNarr,
             )
             true
         } catch (e: Exception) {
+            Log.e("WarVoices", "Failed to load pack: ${e.message}", e)
             currentPack = null
             currentManifest = null
             _hudState.value = _hudState.value.copy(
@@ -533,7 +537,11 @@ class VoicesAudioService : Service() {
                     val ev = director.nextSpeech()
                     val sp = ev.speech
                     val stereo = runCatching { decodeClipStereo48k(this, pack, sp.clipPath) }
-                        .getOrElse { FloatArray(INTERNAL_SR) }
+                        .getOrElse { err ->
+                            Log.e("WarVoices", "Decode failed for ${sp.clipPath}: ${err.message}", err)
+                            FloatArray(INTERNAL_SR)
+                        }
+                    Log.i("WarVoices", "Playing [${sp.role.displayName}] ${sp.id} (${stereo.size / 2 / INTERNAL_SR}s, ${sp.front.badgeLabel}, ${sp.language})")
                     mix.loadSpeechBuffer(stereo, ev.postGapMs)
                     activeFaction = sp.faction
                     activeIsNarration = sp.isNarration()

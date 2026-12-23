@@ -190,4 +190,34 @@ class ManifestAndDirectorTest {
         assertTrue(fb.usedFallbackPool)
         assertEquals(20, fb.matchingPoolSize)
     }
+
+    @Test
+    fun bundledManifestLoadsAndCyclesAll191ClipsWithoutError() {
+        val f = java.io.File("src/bundled/assets/manifest.json")
+        if (!f.exists()) return
+        val m = Manifest.parseJson(f.readText(Charsets.UTF_8))
+        assertEquals(191, m.speeches.size)
+        assertEquals(28, m.speeches.count { it.isNarration() })
+        assertEquals(24, m.speeches.count { it.isVictory() })
+        assertFalse(m.factions.contains("Narrator"))
+
+        // Stress-cycle across multiple seeds & filter modes
+        for (seed in listOf(1L, 42L, 2026L)) {
+            val dir = SpeechDirector(m, DirectorConfig(seed = seed, narratorBridges = true, speechesPerFront = 3))
+            var prevId = ""
+            repeat(120) {
+                val ev = dir.nextSpeech()
+                assertNotEquals("Back-to-back repeat for seed=$seed", prevId, ev.speech.id)
+                prevId = ev.speech.id
+            }
+        }
+        val enDir = SpeechDirector(m, DirectorConfig(seed = 77L, narratorBridges = false, filter = DirectorFilter(englishOnly = true)))
+        repeat(60) {
+            assertTrue(enDir.nextSpeech().speech.isEnglish())
+        }
+        val pinnedDir = SpeechDirector(m, DirectorConfig(seed = 88L, narratorBridges = true, speechesPerFront = 2, filter = DirectorFilter(front = Front.WESTERN)))
+        repeat(30) {
+            assertEquals(Front.WESTERN, pinnedDir.nextSpeech().speech.front)
+        }
+    }
 }

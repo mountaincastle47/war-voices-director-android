@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.random.Random
 
 class MainActivity : ComponentActivity() {
-    private var audioService: VoicesAudioService? = null
+    private var audioService by mutableStateOf<VoicesAudioService?>(null)
     private var bound = false
 
     private var configState by mutableStateOf(VoicesConfig())
@@ -49,6 +49,9 @@ class MainActivity : ComponentActivity() {
             val s = (service as VoicesAudioService.LocalBinder).service
             audioService = s
             bound = true
+            if (!s.hudState.value.hasPack) {
+                s.reloadPack()
+            }
             configState = s.currentConfig
             bedsState = scanBundledBeds(this@MainActivity)
         }
@@ -108,7 +111,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             WarVoicesTheme {
-                val hud = audioService?.hudState?.collectAsState()?.value ?: HudState()
+                val svc = audioService
+                val hud = if (svc != null) {
+                    svc.hudState.collectAsState().value
+                } else {
+                    HudState()
+                }
                 WarVoicesAppScreen(
                     hud = hud,
                     config = configState,
