@@ -28,7 +28,9 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
@@ -39,6 +41,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -285,6 +288,7 @@ private fun VuBar(label: String, dbfs: Float) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LiveTab(
     hud: HudState,
@@ -503,38 +507,69 @@ private fun LiveTab(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Collapsible Filters & Mix header
-        Row(
+        // Compact Filters, Mix & Ambience Sheet Trigger
+        val summaryDelay = if (config.autoDelayMode) "Auto Delay" else "${String.format("%.1f", config.gapMaxS)}s"
+        val summaryBed = if (config.bedEnabled) "Bed ON" else "Bed OFF"
+        OutlinedButton(
+            onClick = { showMixControls = true },
+            border = BorderStroke(1.dp, BorderDark),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = "FILTERS, MIX & AMBIENCE",
-                color = BrassGold,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            TextButton(onClick = { showMixControls = !showMixControls }) {
-                Text(if (showMixControls) "Hide Controls ▲" else "Show Controls ▼", fontSize = 11.sp, color = TextMuted)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "⚙ Filters, Mix & Ambience",
+                    color = BrassGold,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "${(config.speechVol * 100).roundToInt()}% · $summaryDelay · $summaryBed",
+                    color = TextMuted,
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
             }
         }
+        Spacer(modifier = Modifier.height(6.dp))
 
         if (showMixControls) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = CardDark),
-                border = BorderStroke(1.dp, BorderDark),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(175.dp),
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { showMixControls = false },
+                sheetState = sheetState,
+                containerColor = CardDark,
+                contentColor = TextPrimary,
             ) {
                 Column(
                     modifier = Modifier
+                        .fillMaxWidth()
                         .verticalScroll(scroll)
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "FILTERS, MIX & AMBIENCE",
+                            color = BrassGold,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                        )
+                        TextButton(onClick = { showMixControls = false }) {
+                            Text("Done", color = BrassGold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CompactDropdown(
                             label = "Front",
@@ -677,14 +712,13 @@ private fun LiveTab(
                     OutlinedButton(
                         onClick = onResetAllSettings,
                         border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.6f)),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("↺ Reset All Settings to Default", color = Color(0xFFFFB4AA), fontSize = 11.5.sp)
+                        Text("↺ Reset All Settings to Default", color = Color(0xFFFFB4AA), fontSize = 12.sp)
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(6.dp))
         }
 
         // Live Bilingual Subtitles Log
