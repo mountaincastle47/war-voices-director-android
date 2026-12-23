@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +31,8 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
@@ -85,7 +89,7 @@ fun WarVoicesAppScreen(
     onStop: () -> Unit,
     onSelectFront: (String) -> Unit,
     onSelectFaction: (String) -> Unit,
-    onToggleEnglishOnly: (Boolean) -> Unit,
+    onToggleLanguage: (String?) -> Unit,
     onToggleNarratorBridges: (Boolean) -> Unit,
     onSpeechVolChange: (Float) -> Unit,
     onBedVolChange: (Float) -> Unit,
@@ -104,7 +108,7 @@ fun WarVoicesAppScreen(
     onSetLogMaxLines: (Int) -> Unit,
     onClearHistory: () -> Unit,
     onImportPackFolder: () -> Unit,
-    onStartExport: (minutes: Double, seedText: String, front: String, faction: String, englishOnly: Boolean, narratorBridges: Boolean, includeBed: Boolean) -> Unit,
+    onStartExport: (minutes: Double, seedText: String, front: String, faction: String, languages: List<String>, narratorBridges: Boolean, includeBed: Boolean) -> Unit,
     onCancelExport: () -> Unit,
 ) {
     var activeTab by remember { mutableStateOf(AppTab.LIVE) }
@@ -148,7 +152,7 @@ fun WarVoicesAppScreen(
                     onStop = onStop,
                     onSelectFront = onSelectFront,
                     onSelectFaction = onSelectFaction,
-                    onToggleEnglishOnly = onToggleEnglishOnly,
+                    onToggleLanguage = onToggleLanguage,
                     onToggleNarratorBridges = onToggleNarratorBridges,
                     onSpeechVolChange = onSpeechVolChange,
                     onBedVolChange = onBedVolChange,
@@ -288,7 +292,7 @@ private fun VuBar(label: String, dbfs: Float) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun LiveTab(
     hud: HudState,
@@ -300,7 +304,7 @@ private fun LiveTab(
     onStop: () -> Unit,
     onSelectFront: (String) -> Unit,
     onSelectFaction: (String) -> Unit,
-    onToggleEnglishOnly: (Boolean) -> Unit,
+    onToggleLanguage: (String?) -> Unit,
     onToggleNarratorBridges: (Boolean) -> Unit,
     onSpeechVolChange: (Float) -> Unit,
     onBedVolChange: (Float) -> Unit,
@@ -508,6 +512,11 @@ private fun LiveTab(
         Spacer(modifier = Modifier.height(6.dp))
 
         // Compact Filters, Mix & Ambience Sheet Trigger
+        val summaryLang = when (config.selectedLanguages.size) {
+            0 -> "All langs"
+            1 -> config.selectedLanguages[0]
+            else -> "${config.selectedLanguages.size} langs"
+        }
         val summaryDelay = if (config.autoDelayMode) "Auto Delay" else "${String.format("%.1f", config.gapMaxS)}s"
         val summaryBed = if (config.bedEnabled) "Bed ON" else "Bed OFF"
         OutlinedButton(
@@ -528,10 +537,12 @@ private fun LiveTab(
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = "${(config.speechVol * 100).roundToInt()}% · $summaryDelay · $summaryBed",
+                    text = "$summaryLang · ${(config.speechVol * 100).roundToInt()}% · $summaryDelay · $summaryBed",
                     color = TextMuted,
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -595,14 +606,14 @@ private fun LiveTab(
                             colors = CheckboxDefaults.colors(checkedColor = BrassGold),
                         )
                         Text("Narrator Bridges", fontSize = 12.sp, color = TextPrimary)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Checkbox(
-                            checked = config.englishOnly,
-                            onCheckedChange = onToggleEnglishOnly,
-                            colors = CheckboxDefaults.colors(checkedColor = BrassGold),
-                        )
-                        Text("English Only", fontSize = 12.sp, color = TextPrimary)
                     }
+
+                    Text("Languages", fontSize = 11.5.sp, color = TextMuted)
+                    LanguageChipRow(
+                        available = hud.languages,
+                        selected = config.selectedLanguages,
+                        onToggle = onToggleLanguage,
+                    )
 
                     LabeledSlider(
                         label = "Speech Vol",
@@ -861,6 +872,7 @@ private fun SubtitleRow(line: SubtitleLogLine) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExportTab(
     hud: HudState,
@@ -869,14 +881,14 @@ private fun ExportTab(
     exportProgress: Float,
     exportSummary: ExportSummary?,
     exportError: String?,
-    onStartExport: (Double, String, String, String, Boolean, Boolean, Boolean) -> Unit,
+    onStartExport: (Double, String, String, String, List<String>, Boolean, Boolean) -> Unit,
     onCancelExport: () -> Unit,
 ) {
     var minutesText by remember { mutableStateOf("10") }
     var seedText by remember { mutableStateOf("2026") }
     var front by remember { mutableStateOf(config.frontFilter) }
     var faction by remember { mutableStateOf(config.factionFilter) }
-    var englishOnly by remember { mutableStateOf(config.englishOnly) }
+    var exportLangs by remember { mutableStateOf(config.selectedLanguages) }
     var narratorBridges by remember { mutableStateOf(config.narratorBridges) }
     var includeBed by remember { mutableStateOf(config.bedEnabled && config.selectedBed != null) }
 
@@ -942,10 +954,21 @@ private fun ExportTab(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = narratorBridges, onCheckedChange = { narratorBridges = it })
                 Text("Narrator Bridges", fontSize = 12.sp)
-                Spacer(modifier = Modifier.width(8.dp))
-                Checkbox(checked = englishOnly, onCheckedChange = { englishOnly = it })
-                Text("English Only", fontSize = 12.sp)
             }
+            Text("Languages", fontSize = 11.5.sp, color = TextMuted)
+            LanguageChipRow(
+                available = hud.languages,
+                selected = exportLangs,
+                onToggle = { lang ->
+                    exportLangs = if (lang == null) {
+                        emptyList()
+                    } else if (exportLangs.any { it.equals(lang, ignoreCase = true) }) {
+                        exportLangs.filterNot { it.equals(lang, ignoreCase = true) }
+                    } else {
+                        (exportLangs + lang).sortedBy { it.lowercase() }
+                    }
+                },
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(
                     checked = includeBed,
@@ -959,7 +982,7 @@ private fun ExportTab(
                 Button(
                     onClick = {
                         val mins = minutesText.toDoubleOrNull()?.coerceIn(0.5, 180.0) ?: 10.0
-                        onStartExport(mins, seedText, front, faction, englishOnly, narratorBridges, includeBed)
+                        onStartExport(mins, seedText, front, faction, exportLangs, narratorBridges, includeBed)
                     },
                     enabled = !exportRunning && hud.hasPack,
                     colors = ButtonDefaults.buttonColors(containerColor = BrassDim),
@@ -997,6 +1020,46 @@ private fun ExportTab(
             exportError?.let { err ->
                 Text("Export error: $err", color = DangerRed, fontSize = 12.sp)
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LanguageChipRow(
+    available: List<String>,
+    selected: List<String>,
+    onToggle: (String?) -> Unit,
+) {
+    val langs = if (available.isNotEmpty()) {
+        available
+    } else {
+        listOf("English", "French", "German", "Italian", "Russian", "Turkish")
+    }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        FilterChip(
+            selected = selected.isEmpty(),
+            onClick = { onToggle(null) },
+            label = { Text("All", fontSize = 11.5.sp) },
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = BrassDim,
+                selectedLabelColor = Color.White,
+            ),
+        )
+        langs.forEach { lang ->
+            val active = selected.any { it.equals(lang, ignoreCase = true) }
+            FilterChip(
+                selected = active,
+                onClick = { onToggle(lang) },
+                label = { Text(lang, fontSize = 11.5.sp) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = BrassDim,
+                    selectedLabelColor = Color.White,
+                ),
+            )
         }
     }
 }

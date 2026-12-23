@@ -89,5 +89,10 @@ class DspAndConfigTest {
         assertEquals(150, def.logMaxLines)
         assertEquals(1.2f, def.gapMinS, 1e-4f)
         assertEquals(3.2f, def.gapMaxS, 1e-4f)
+        assertTrue(def.selectedLanguages.isEmpty())
+
+        val migrated = VoicesConfig(englishOnly = true, selectedLanguages = emptyList()).sanitized()
+        assertEquals(listOf("English"), migrated.selectedLanguages)
+        assertEquals(false, migrated.englishOnly)
     }
 }

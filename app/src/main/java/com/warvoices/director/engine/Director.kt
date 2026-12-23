@@ -31,13 +31,18 @@ class SeededRng(seed: Long) {
 data class DirectorFilter(
     val front: Front? = null,
     val faction: String? = null,
-    val englishOnly: Boolean = false,
+    val languages: List<String> = emptyList(),
 ) {
+    fun matchesLanguage(sp: Speech): Boolean {
+        if (languages.isEmpty()) return true
+        return languages.any { it.equals(sp.language.trim(), ignoreCase = true) }
+    }
+
     companion object {
-        fun fromConfig(frontId: String, faction: String, englishOnly: Boolean): DirectorFilter {
+        fun fromConfig(frontId: String, faction: String, languages: List<String>): DirectorFilter {
             val front = if (frontId.equals("all", ignoreCase = true)) null else Front.fromId(frontId)
             val fac = if (faction.equals("all", ignoreCase = true) || faction.isBlank()) null else faction
-            return DirectorFilter(front = front, faction = fac, englishOnly = englishOnly)
+            return DirectorFilter(front = front, faction = fac, languages = languages)
         }
     }
 }
@@ -119,7 +124,7 @@ class SpeechDirector(
             if (f.faction != null && !f.faction.equals("all", ignoreCase = true) && !sp.faction.equals(f.faction, ignoreCase = true)) {
                 continue
             }
-            if (f.englishOnly && !sp.isEnglish()) continue
+            if (!f.matchesLanguage(sp)) continue
             out.add(i)
         }
         return out
@@ -145,7 +150,7 @@ class SpeechDirector(
             if (f.faction != null && !f.faction.equals("all", ignoreCase = true) && !sp.faction.equals(f.faction, ignoreCase = true)) {
                 continue
             }
-            if (f.englishOnly && !sp.isEnglish()) continue
+            if (!f.matchesLanguage(sp)) continue
             strict.add(i)
         }
         if (strict.isNotEmpty()) return strict

@@ -174,8 +174,8 @@ class ManifestAndDirectorTest {
     @Test
     fun filtersAndEmptyFilterFallbackAndDeterminism() {
         val m = syntheticManifest(20)
-        val d1 = SpeechDirector(m, DirectorConfig(seed = 12345L, narratorBridges = false, filter = DirectorFilter(englishOnly = true)))
-        val d2 = SpeechDirector(m, DirectorConfig(seed = 12345L, narratorBridges = false, filter = DirectorFilter(englishOnly = true)))
+        val d1 = SpeechDirector(m, DirectorConfig(seed = 12345L, narratorBridges = false, filter = DirectorFilter(languages = listOf("English"))))
+        val d2 = SpeechDirector(m, DirectorConfig(seed = 12345L, narratorBridges = false, filter = DirectorFilter(languages = listOf("English"))))
         repeat(8) {
             val a = d1.nextSpeech()
             val b = d2.nextSpeech()
@@ -185,10 +185,16 @@ class ManifestAndDirectorTest {
             assertFalse(a.usedFallbackPool)
         }
 
-        d1.setFilter(DirectorFilter(front = Front.WESTERN, faction = "Ottoman Empire", englishOnly = true))
+        d1.setFilter(DirectorFilter(front = Front.WESTERN, faction = "Ottoman Empire", languages = listOf("English")))
         val fb = d1.nextSpeech()
         assertTrue(fb.usedFallbackPool)
         assertEquals(20, fb.matchingPoolSize)
+
+        d1.setFilter(DirectorFilter(languages = listOf("German", "Russian")))
+        repeat(10) {
+            val lang = d1.nextSpeech().speech.language
+            assertTrue("Unexpected language $lang", lang == "German" || lang == "Russian")
+        }
     }
 
     @Test
@@ -211,9 +217,15 @@ class ManifestAndDirectorTest {
                 prevId = ev.speech.id
             }
         }
-        val enDir = SpeechDirector(m, DirectorConfig(seed = 77L, narratorBridges = false, filter = DirectorFilter(englishOnly = true)))
+        val enDir = SpeechDirector(m, DirectorConfig(seed = 77L, narratorBridges = false, filter = DirectorFilter(languages = listOf("English"))))
         repeat(60) {
             assertTrue(enDir.nextSpeech().speech.isEnglish())
+        }
+        assertEquals(listOf("English", "French", "German", "Italian", "Russian", "Turkish"), m.languages)
+        val multiDir = SpeechDirector(m, DirectorConfig(seed = 78L, narratorBridges = false, filter = DirectorFilter(languages = listOf("French", "German"))))
+        repeat(40) {
+            val lang = multiDir.nextSpeech().speech.language
+            assertTrue("Unexpected language $lang", lang == "French" || lang == "German")
         }
         val pinnedDir = SpeechDirector(m, DirectorConfig(seed = 88L, narratorBridges = true, speechesPerFront = 2, filter = DirectorFilter(front = Front.WESTERN)))
         repeat(30) {

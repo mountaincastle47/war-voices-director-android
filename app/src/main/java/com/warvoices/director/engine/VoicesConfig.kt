@@ -14,6 +14,7 @@ data class VoicesConfig(
     val frontFilter: String = "all",
     val factionFilter: String = "all",
     val englishOnly: Boolean = false,
+    val selectedLanguages: List<String> = emptyList(),
     val narratorBridges: Boolean = true,
     val speechesPerFront: Int = 3,
     val autoDelayMode: Boolean = true,
@@ -33,12 +34,27 @@ data class VoicesConfig(
         val gMax = if (gapMaxS.isFinite()) gapMaxS.coerceIn(gMin, 6.0f) else gMin.coerceAtLeast(3.2f)
         val front = frontFilter.trim().ifEmpty { "all" }
         val faction = factionFilter.trim().ifEmpty { "all" }
+        val rawLangs = if (englishOnly && selectedLanguages.isEmpty()) {
+            listOf("English")
+        } else {
+            selectedLanguages
+        }
+        val dedupLangs = ArrayList<String>()
+        for (lang in rawLangs) {
+            val t = lang.trim()
+            if (t.isNotEmpty() && dedupLangs.none { it.equals(t, ignoreCase = true) }) {
+                dedupLangs.add(t)
+            }
+        }
+        dedupLangs.sortBy { it.lowercase() }
         return copy(
             speechVol = sv,
             bedVol = bv,
             bedToSpeechRatio = ratio,
             frontFilter = front,
             factionFilter = faction,
+            englishOnly = false,
+            selectedLanguages = dedupLangs,
             speechesPerFront = speechesPerFront.coerceIn(1, 10),
             gapMinS = gMin,
             gapMaxS = gMax,

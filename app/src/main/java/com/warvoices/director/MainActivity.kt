@@ -130,15 +130,22 @@ class MainActivity : ComponentActivity() {
                     onNextFront = { audioService?.nextFront() },
                     onStop = { audioService?.stopEngine() },
                     onSelectFront = { f ->
-                        audioService?.setFilters(f, configState.factionFilter, configState.englishOnly)
+                        audioService?.setFilters(f, configState.factionFilter, configState.selectedLanguages)
                         syncConfig()
                     },
                     onSelectFaction = { fac ->
-                        audioService?.setFilters(configState.frontFilter, fac, configState.englishOnly)
+                        audioService?.setFilters(configState.frontFilter, fac, configState.selectedLanguages)
                         syncConfig()
                     },
-                    onToggleEnglishOnly = { en ->
-                        audioService?.setFilters(configState.frontFilter, configState.factionFilter, en)
+                    onToggleLanguage = { lang ->
+                        val next = if (lang == null) {
+                            emptyList()
+                        } else if (configState.selectedLanguages.any { it.equals(lang, ignoreCase = true) }) {
+                            configState.selectedLanguages.filterNot { it.equals(lang, ignoreCase = true) }
+                        } else {
+                            (configState.selectedLanguages + lang).sortedBy { it.lowercase() }
+                        }
+                        audioService?.setFilters(configState.frontFilter, configState.factionFilter, next)
                         syncConfig()
                     },
                     onToggleNarratorBridges = { nb ->
@@ -208,8 +215,8 @@ class MainActivity : ComponentActivity() {
                     onImportPackFolder = {
                         pickPackFolderLauncher.launch(null)
                     },
-                    onStartExport = { mins, seedText, front, faction, enOnly, narr, incBed ->
-                        startExport(mins, seedText, front, faction, enOnly, narr, incBed)
+                    onStartExport = { mins, seedText, front, faction, languages, narr, incBed ->
+                        startExport(mins, seedText, front, faction, languages, narr, incBed)
                     },
                     onCancelExport = {
                         exportCancel.set(true)
@@ -236,7 +243,7 @@ class MainActivity : ComponentActivity() {
         seedText: String,
         front: String,
         faction: String,
-        englishOnly: Boolean,
+        languages: List<String>,
         narratorBridges: Boolean,
         includeBed: Boolean,
     ) {
@@ -258,7 +265,7 @@ class MainActivity : ComponentActivity() {
             seed = seed,
             directorCfg = DirectorConfig(
                 seed = seed,
-                filter = DirectorFilter.fromConfig(front, faction, englishOnly),
+                filter = DirectorFilter.fromConfig(front, faction, languages),
                 gapMinS = configState.gapMinS,
                 gapMaxS = configState.gapMaxS,
                 narratorBridges = narratorBridges,

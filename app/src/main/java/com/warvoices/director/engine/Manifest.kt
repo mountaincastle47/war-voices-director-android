@@ -91,6 +91,7 @@ data class Manifest(
     val channels: Int = 2,
     val speeches: List<Speech> = emptyList(),
     @Transient var factions: List<String> = emptyList(),
+    @Transient var languages: List<String> = emptyList(),
 ) {
     fun validateAndIndex(): Manifest {
         require(speeches.isNotEmpty()) { "Manifest contains zero speeches" }
@@ -98,6 +99,7 @@ data class Manifest(
 
         val seenIds = HashSet<String>()
         val factionSet = sortedSetOf<String>()
+        val languageSet = sortedSetOf<String>()
         val fixedSpeeches = ArrayList<Speech>(speeches.size)
 
         for (sp in speeches) {
@@ -108,6 +110,9 @@ data class Manifest(
             }
             if (sp.faction.isNotBlank() && !sp.isNarration() && !sp.faction.equals("Narrator", ignoreCase = true)) {
                 factionSet.add(sp.faction.trim())
+            }
+            if (sp.language.isNotBlank() && !sp.isNarration()) {
+                languageSet.add(sp.language.trim())
             }
 
             var prevStart = -1.0
@@ -127,7 +132,11 @@ data class Manifest(
             fixedSpeeches.add(sp.copy(cues = fixedCues))
         }
 
-        return copy(speeches = fixedSpeeches, factions = factionSet.toList())
+        return copy(
+            speeches = fixedSpeeches,
+            factions = factionSet.toList(),
+            languages = languageSet.toList(),
+        )
     }
 
     fun availableFronts(): List<Front> = speeches.map { it.front }.distinct().sortedBy { it.ordinal }

@@ -79,6 +79,7 @@ data class HudState(
     val bedAnalyzing: Boolean = false,
     val bedAnalysis: BedAnalysis? = null,
     val factions: List<String> = emptyList(),
+    val languages: List<String> = emptyList(),
     val historyVersion: Long = 0L,
     val history: List<SubtitleLogLine> = emptyList(),
 )
@@ -208,6 +209,7 @@ class VoicesAudioService : Service() {
                 hasPack = true,
                 packError = null,
                 factions = mf.factions,
+                languages = mf.languages,
                 matchingPoolSize = nonNarr,
             )
             true
@@ -219,6 +221,7 @@ class VoicesAudioService : Service() {
                 hasPack = false,
                 packError = e.message ?: "Failed to load manifest.json",
                 factions = emptyList(),
+                languages = emptyList(),
             )
             false
         }
@@ -417,9 +420,9 @@ class VoicesAudioService : Service() {
         }, "war-voices-bed-analyze").start()
     }
 
-    fun setFilters(frontId: String, faction: String, englishOnly: Boolean) {
-        updateConfig { it.copy(frontFilter = frontId, factionFilter = faction, englishOnly = englishOnly) }
-        cmdQueue.add(AudioCommand.SetFilter(DirectorFilter.fromConfig(frontId, faction, englishOnly)))
+    fun setFilters(frontId: String, faction: String, languages: List<String>) {
+        updateConfig { it.copy(frontFilter = frontId, factionFilter = faction, selectedLanguages = languages) }
+        cmdQueue.add(AudioCommand.SetFilter(DirectorFilter.fromConfig(frontId, faction, languages)))
     }
 
     fun setNarratorBridges(enabled: Boolean, speechesPerFront: Int = currentConfig.speechesPerFront) {
@@ -499,7 +502,7 @@ class VoicesAudioService : Service() {
             manifest,
             DirectorConfig(
                 seed = seed,
-                filter = DirectorFilter.fromConfig(cfg.frontFilter, cfg.factionFilter, cfg.englishOnly),
+                filter = DirectorFilter.fromConfig(cfg.frontFilter, cfg.factionFilter, cfg.selectedLanguages),
                 gapMinS = if (cfg.autoDelayMode) 1.2f else cfg.gapMinS,
                 gapMaxS = if (cfg.autoDelayMode) 3.2f else cfg.gapMaxS,
                 narratorBridges = cfg.narratorBridges,
@@ -563,6 +566,7 @@ class VoicesAudioService : Service() {
             bedEnabled = liveBedEnabled,
             bedError = bedError,
             factions = manifest.factions,
+            languages = manifest.languages,
         )
 
         try {
