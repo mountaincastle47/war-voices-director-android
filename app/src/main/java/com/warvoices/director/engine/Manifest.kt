@@ -46,6 +46,9 @@ enum class SpeechRole(val displayName: String) {
 
     @SerialName("narration")
     NARRATION("Narrator"),
+
+    @SerialName("victory")
+    VICTORY("Victory"),
 }
 
 @Serializable
@@ -77,6 +80,8 @@ data class Speech(
     }
 
     fun isNarration(): Boolean = role == SpeechRole.NARRATION
+
+    fun isVictory(): Boolean = role == SpeechRole.VICTORY
 }
 
 @Serializable

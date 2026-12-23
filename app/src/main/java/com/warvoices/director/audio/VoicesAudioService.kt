@@ -542,7 +542,11 @@ class VoicesAudioService : Service() {
 
                     val hdrLine = SubtitleLogLine(
                         timestampS = elapsedS,
-                        faction = if (sp.isNarration()) "NARRATOR" else sp.faction,
+                        faction = when {
+                            sp.isNarration() -> "NARRATOR"
+                            sp.isVictory() -> "VICTORY — ${sp.faction.uppercase()}"
+                            else -> sp.faction
+                        },
                         originalText = null,
                         text = "— ${sp.operation} | ${sp.map} (${sp.language}, ${sp.role.displayName}) —",
                         isHeader = true,
@@ -692,10 +696,10 @@ class VoicesAudioService : Service() {
 
     private fun updateNotification(st: HudState) {
         if (!running.get()) return
-        val title = if (st.currentRole == SpeechRole.NARRATION) {
-            "NARRATOR · ${st.currentFront.displayName}"
-        } else {
-            "${st.currentFaction} · ${st.currentMap}"
+        val title = when (st.currentRole) {
+            SpeechRole.NARRATION -> "NARRATOR · ${st.currentFront.displayName}"
+            SpeechRole.VICTORY -> "VICTORY · ${st.currentFaction} · ${st.currentMap}"
+            else -> "${st.currentFaction} · ${st.currentMap}"
         }
         val subtitle = "${st.currentOperation} (${st.currentLanguage})"
         val mgr = getSystemService(NotificationManager::class.java)

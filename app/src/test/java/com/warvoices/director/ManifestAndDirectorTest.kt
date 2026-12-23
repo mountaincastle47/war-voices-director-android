@@ -109,7 +109,13 @@ class ManifestAndDirectorTest {
     @Test
     fun narratorBridgesTransitionBetweenFrontsAndRespectTriggerNextFront() {
         val base = syntheticManifest(10).speeches.toMutableList()
-        for ((i, fr) in listOf(Front.WESTERN, Front.ITALIAN, Front.EASTERN).withIndex()) {
+        for ((i, fr) in listOf(
+            Front.WESTERN,
+            Front.ITALIAN,
+            Front.EASTERN,
+            Front.MIDDLE_EAST,
+            Front.AIR_ASSAULT,
+        ).withIndex()) {
             base.add(
                 Speech(
                     id = "narr_$i",
@@ -124,6 +130,20 @@ class ManifestAndDirectorTest {
                     durationS = 15.0,
                 ),
             )
+            base.add(
+                Speech(
+                    id = "vic_$i",
+                    title = "${fr.displayName} Victory",
+                    operation = "Op",
+                    map = "Map",
+                    faction = "British Empire",
+                    language = "English",
+                    front = fr,
+                    role = SpeechRole.VICTORY,
+                    clipPath = "clips/vic_$i.opus",
+                    durationS = 18.0,
+                ),
+            )
         }
         val m = Manifest(version = 2, sampleRate = 48_000, channels = 2, speeches = base).validateAndIndex()
         val dir = SpeechDirector(m, DirectorConfig(seed = 99L, narratorBridges = true, speechesPerFront = 2))
@@ -131,17 +151,24 @@ class ManifestAndDirectorTest {
         val e0 = dir.nextSpeech()
         val e1 = dir.nextSpeech()
         val e2 = dir.nextSpeech()
-        if (e0.speech.isNarration()) {
-            assertEquals(e0.speech.front, e1.speech.front)
-            assertFalse(e1.speech.isNarration())
-            assertEquals(e0.speech.front, e2.speech.front)
-            assertFalse(e2.speech.isNarration())
-        }
-
-        val prevFront = e2.speech.front
-        dir.triggerNextFront()
         val e3 = dir.nextSpeech()
-        assertNotEquals(prevFront, e3.speech.front)
+        val e4 = dir.nextSpeech()
+        assertTrue(e0.speech.isNarration())
+        assertEquals(e0.speech.front, e1.speech.front)
+        assertFalse(e1.speech.isNarration() || e1.speech.isVictory())
+        assertEquals(e0.speech.front, e2.speech.front)
+        assertFalse(e2.speech.isNarration() || e2.speech.isVictory())
+        // Post-battle Victory speech plays right before transitioning to the next Front
+        assertEquals(e0.speech.front, e3.speech.front)
+        assertTrue(e3.speech.isVictory())
+        // Next Front starts with a new Woman's Narration bridge
+        assertNotEquals(e0.speech.front, e4.speech.front)
+        assertTrue(e4.speech.isNarration())
+
+        val prevFront = e4.speech.front
+        dir.triggerNextFront()
+        val e5 = dir.nextSpeech()
+        assertNotEquals(prevFront, e5.speech.front)
     }
 
     @Test

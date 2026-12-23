@@ -341,9 +341,14 @@ private fun LiveTab(
         }
 
         // Now Playing Card
+        val nowPlayingAccent = when (hud.currentRole) {
+            SpeechRole.NARRATION -> NarratorGold
+            SpeechRole.VICTORY -> Color(0xFFF5D26E)
+            else -> BorderDark
+        }
         Card(
             colors = CardDefaults.cardColors(containerColor = CardDark),
-            border = BorderStroke(1.dp, if (hud.currentRole == SpeechRole.NARRATION) NarratorGold else BorderDark),
+            border = BorderStroke(1.dp, nowPlayingAccent),
             shape = RoundedCornerShape(8.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -353,12 +358,17 @@ private fun LiveTab(
                     hud.paused -> "PAUSED"
                     hud.inPauseGap -> "BETWEEN SPEECHES"
                     hud.currentRole == SpeechRole.NARRATION -> "NARRATOR"
+                    hud.currentRole == SpeechRole.VICTORY -> "VICTORY"
                     else -> "NOW PLAYING"
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = statusLabel,
-                        color = if (hud.currentRole == SpeechRole.NARRATION) NarratorGold else BrassGold,
+                        color = when (hud.currentRole) {
+                            SpeechRole.NARRATION -> NarratorGold
+                            SpeechRole.VICTORY -> Color(0xFFF5D26E)
+                            else -> BrassGold
+                        },
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,

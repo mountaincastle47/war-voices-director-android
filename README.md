@@ -49,7 +49,7 @@ Place a `manifest.json` and a `clips/` folder inside any directory on your phone
 ```
 
 Supported `front` values: `western`, `italian`, `eastern`, `middle_east`, `air_assault`, `other`.  
-Supported `role` values: `attacker`, `defender`, `briefing`, `narration`.
+Supported `role` values: `attacker`, `defender`, `briefing`, `narration`, `victory`.
 
 ## Build from Source
 Requirements: JDK 17+, Android SDK 35 (`minSdk = 29`).

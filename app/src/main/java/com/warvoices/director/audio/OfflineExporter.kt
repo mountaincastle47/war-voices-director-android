@@ -97,7 +97,11 @@ fun runOfflineExport(
                     mix.loadSpeechBuffer(stereo, ev.postGapMs)
                     speechesPlayed++
 
-                    val hdrTag = if (sp.isNarration()) "=== NARRATOR ===" else "=== ${sp.faction.uppercase()} ==="
+                    val hdrTag = when {
+                        sp.isNarration() -> "=== NARRATOR ==="
+                        sp.isVictory() -> "=== VICTORY — ${sp.faction.uppercase()} ==="
+                        else -> "=== ${sp.faction.uppercase()} ==="
+                    }
                     transcriptLines.add(formatTimestampLine(startS, hdrTag, "${sp.operation} — ${sp.map} (${sp.language}, ${sp.role.displayName})"))
                     for (cue in sp.cues) {
                         val cueT = startS + cue.startS

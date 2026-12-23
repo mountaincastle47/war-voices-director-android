@@ -75,6 +75,7 @@ class SpeechDirector(
     private var speechesInCurrentFront = 0
     private val frontPlayCounts = HashMap<Front, Int>()
     private var pendingFrontTransition = false
+    private var pendingVictoryForFront: Front? = null
     var totalStarted: Long = 0L
         private set
 
@@ -85,6 +86,7 @@ class SpeechDirector(
             activeFront = filter.front
             speechesInCurrentFront = 0
             pendingFrontTransition = cfg.narratorBridges
+            pendingVictoryForFront = null
         }
     }
 
@@ -102,6 +104,7 @@ class SpeechDirector(
     }
 
     fun triggerNextFront() {
+        pendingVictoryForFront = null
         pendingFrontTransition = true
     }
 
@@ -111,6 +114,7 @@ class SpeechDirector(
         for (i in manifest.speeches.indices) {
             val sp = manifest.speeches[i]
             if (sp.isNarration()) continue
+            if (cfg.narratorBridges && sp.isVictory()) continue
             if (f.front != null && sp.front != f.front) continue
             if (f.faction != null && !f.faction.equals("all", ignoreCase = true) && !sp.faction.equals(f.faction, ignoreCase = true)) {
                 continue
@@ -130,6 +134,25 @@ class SpeechDirector(
             }
         }
         return out
+    }
+
+    private fun victoriesForFront(front: Front): List<Int> {
+        val f = cfg.filter
+        val strict = ArrayList<Int>()
+        for (i in manifest.speeches.indices) {
+            val sp = manifest.speeches[i]
+            if (!sp.isVictory() || sp.front != front) continue
+            if (f.faction != null && !f.faction.equals("all", ignoreCase = true) && !sp.faction.equals(f.faction, ignoreCase = true)) {
+                continue
+            }
+            if (f.englishOnly && !sp.isEnglish()) continue
+            strict.add(i)
+        }
+        if (strict.isNotEmpty()) return strict
+        return manifest.speeches.indices.filter {
+            val sp = manifest.speeches[it]
+            sp.isVictory() && sp.front == front
+        }
     }
 
     private fun pickNextFront(available: List<Front>): Front {
@@ -176,16 +199,29 @@ class SpeechDirector(
         if (cfg.narratorBridges) {
             val pinnedFront = cfg.filter.front
             if (pinnedFront != null) {
-                val wantNarr = pendingFrontTransition ||
-                    activeFront != pinnedFront ||
-                    speechesInCurrentFront >= cfg.speechesPerFront * 2
-                activeFront = pinnedFront
-                pendingFrontTransition = false
-                if (wantNarr) {
-                    val narrs = narrationsForFront(pinnedFront)
-                    if (narrs.isNotEmpty()) {
-                        speechesInCurrentFront = 0
-                        chosenIdx = pickShuffleBag(narrs)
+                val wantVictory = pendingVictoryForFront == pinnedFront ||
+                    (!pendingFrontTransition &&
+                        activeFront == pinnedFront &&
+                        speechesInCurrentFront >= cfg.speechesPerFront * 2)
+                if (wantVictory) {
+                    val vics = victoriesForFront(pinnedFront)
+                    pendingVictoryForFront = null
+                    speechesInCurrentFront = 0
+                    pendingFrontTransition = true
+                    if (vics.isNotEmpty()) {
+                        chosenIdx = pickShuffleBag(vics)
+                    }
+                }
+                if (chosenIdx == null) {
+                    val wantNarr = pendingFrontTransition || activeFront != pinnedFront
+                    activeFront = pinnedFront
+                    pendingFrontTransition = false
+                    if (wantNarr) {
+                        val narrs = narrationsForFront(pinnedFront)
+                        if (narrs.isNotEmpty()) {
+                            speechesInCurrentFront = 0
+                            chosenIdx = pickShuffleBag(narrs)
+                        }
                     }
                 }
             } else {
@@ -196,21 +232,36 @@ class SpeechDirector(
                 }
 
                 val activeValid = activeFront != null && activeFront in fronts
-                val needTransition = !activeValid ||
-                    pendingFrontTransition ||
-                    speechesInCurrentFront >= cfg.speechesPerFront
 
-                if (needTransition && fronts.isNotEmpty()) {
-                    val nextFront = pickNextFront(fronts)
-                    activeFront = nextFront
-                    lastFront = nextFront
-                    frontPlayCounts[nextFront] = (frontPlayCounts[nextFront] ?: 0) + 1
-                    speechesInCurrentFront = 0
-                    pendingFrontTransition = false
+                // Play post-battle victory speech after finishing speechesPerFront, right before switching fronts
+                if (activeValid && !pendingFrontTransition && speechesInCurrentFront >= cfg.speechesPerFront) {
+                    val af = activeFront
+                    if (af != null) {
+                        val vics = victoriesForFront(af)
+                        pendingVictoryForFront = null
+                        pendingFrontTransition = true
+                        speechesInCurrentFront = 0
+                        if (vics.isNotEmpty()) {
+                            chosenIdx = pickShuffleBag(vics)
+                        }
+                    }
+                }
 
-                    val narrs = narrationsForFront(nextFront)
-                    if (narrs.isNotEmpty()) {
-                        chosenIdx = pickShuffleBag(narrs)
+                if (chosenIdx == null) {
+                    val needTransition = !activeValid || pendingFrontTransition
+                    if (needTransition && fronts.isNotEmpty()) {
+                        val nextFront = pickNextFront(fronts)
+                        activeFront = nextFront
+                        lastFront = nextFront
+                        frontPlayCounts[nextFront] = (frontPlayCounts[nextFront] ?: 0) + 1
+                        speechesInCurrentFront = 0
+                        pendingFrontTransition = false
+                        pendingVictoryForFront = null
+
+                        val narrs = narrationsForFront(nextFront)
+                        if (narrs.isNotEmpty()) {
+                            chosenIdx = pickShuffleBag(narrs)
+                        }
                     }
                 }
 
