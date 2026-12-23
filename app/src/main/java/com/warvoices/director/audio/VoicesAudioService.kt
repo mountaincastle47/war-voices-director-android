@@ -428,11 +428,45 @@ class VoicesAudioService : Service() {
         cmdQueue.add(AudioCommand.SetNarratorBridges(enabled, spf))
     }
 
+    fun setAutoDelayMode(enabled: Boolean) {
+        updateConfig { it.copy(autoDelayMode = enabled) }
+        if (enabled) {
+            cmdQueue.add(AudioCommand.SetGapRange(1.2f, 3.2f))
+        } else {
+            cmdQueue.add(AudioCommand.SetGapRange(currentConfig.gapMinS, currentConfig.gapMaxS))
+        }
+    }
+
     fun setGapMax(maxS: Float) {
         val mx = maxS.coerceIn(0.5f, 6.0f)
         val mn = (mx * 0.4f).coerceIn(0.3f, mx)
-        updateConfig { it.copy(gapMinS = mn, gapMaxS = mx) }
+        updateConfig { it.copy(autoDelayMode = false, gapMinS = mn, gapMaxS = mx) }
         cmdQueue.add(AudioCommand.SetGapRange(mn, mx))
+    }
+
+    fun resetAllSettings() {
+        val defaults = VoicesConfig().copy(customPackUri = currentConfig.customPackUri).sanitized()
+        currentConfig = defaults
+        ConfigStore.save(this, defaults)
+        liveSpeechVol = defaults.speechVol
+        liveBedVol = defaults.bedVol
+        liveBedEnabled = defaults.bedEnabled
+        pausedByTransientFocusLoss = false
+        abandonAudioFocus()
+        mediaSession.isActive = defaults.mediaPlayerMode
+        cmdQueue.add(AudioCommand.SetFilter(DirectorFilter()))
+        cmdQueue.add(AudioCommand.SetNarratorBridges(defaults.narratorBridges, defaults.speechesPerFront))
+        cmdQueue.add(AudioCommand.SetGapRange(defaults.gapMinS, defaults.gapMaxS))
+        cmdQueue.add(AudioCommand.SwapBed(null))
+        cmdQueue.add(AudioCommand.SetLogLimit(defaults.logAutoClear, defaults.logMaxLines))
+        _hudState.value = _hudState.value.copy(
+            bedEnabled = false,
+            bedAnalysis = null,
+            bedError = null,
+        )
+        if (running.get()) {
+            updateNotification(_hudState.value)
+        }
     }
 
     fun setLogAutoScroll(enabled: Boolean) {
@@ -466,8 +500,8 @@ class VoicesAudioService : Service() {
             DirectorConfig(
                 seed = seed,
                 filter = DirectorFilter.fromConfig(cfg.frontFilter, cfg.factionFilter, cfg.englishOnly),
-                gapMinS = cfg.gapMinS,
-                gapMaxS = cfg.gapMaxS,
+                gapMinS = if (cfg.autoDelayMode) 1.2f else cfg.gapMinS,
+                gapMaxS = if (cfg.autoDelayMode) 3.2f else cfg.gapMaxS,
                 narratorBridges = cfg.narratorBridges,
                 speechesPerFront = cfg.speechesPerFront,
             ),

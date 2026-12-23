@@ -16,6 +16,7 @@ data class VoicesConfig(
     val englishOnly: Boolean = false,
     val narratorBridges: Boolean = true,
     val speechesPerFront: Int = 3,
+    val autoDelayMode: Boolean = true,
     val gapMinS: Float = 1.2f,
     val gapMaxS: Float = 3.2f,
     val mediaPlayerMode: Boolean = false,

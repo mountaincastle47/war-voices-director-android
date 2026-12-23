@@ -83,6 +83,8 @@ class DspAndConfigTest {
 
         val def = VoicesConfig()
         assertEquals(false, def.mediaPlayerMode)
+        assertTrue(def.autoDelayMode)
+        assertTrue(def.logAutoScroll)
         assertTrue(def.logAutoClear)
         assertEquals(150, def.logMaxLines)
         assertEquals(1.2f, def.gapMinS, 1e-4f)

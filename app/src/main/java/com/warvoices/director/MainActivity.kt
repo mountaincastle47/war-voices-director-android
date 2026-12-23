@@ -153,6 +153,10 @@ class MainActivity : ComponentActivity() {
                         audioService?.updateBedVol(v)
                         syncConfig()
                     },
+                    onToggleAutoDelay = { enabled ->
+                        audioService?.setAutoDelayMode(enabled)
+                        syncConfig()
+                    },
                     onGapMaxChange = { g ->
                         audioService?.setGapMax(g)
                         syncConfig()
@@ -163,6 +167,10 @@ class MainActivity : ComponentActivity() {
                     },
                     onResetVolumes = {
                         audioService?.resetOptimalVolumes()
+                        syncConfig()
+                    },
+                    onResetAllSettings = {
+                        audioService?.resetAllSettings()
                         syncConfig()
                     },
                     onToggleBed = {

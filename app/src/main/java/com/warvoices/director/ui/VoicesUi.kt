@@ -86,9 +86,11 @@ fun WarVoicesAppScreen(
     onToggleNarratorBridges: (Boolean) -> Unit,
     onSpeechVolChange: (Float) -> Unit,
     onBedVolChange: (Float) -> Unit,
+    onToggleAutoDelay: (Boolean) -> Unit,
     onGapMaxChange: (Float) -> Unit,
     onToggleRatioLock: () -> Unit,
     onResetVolumes: () -> Unit,
+    onResetAllSettings: () -> Unit,
     onToggleBed: () -> Unit,
     onSelectBed: (String?) -> Unit,
     onBrowseBed: () -> Unit,
@@ -147,9 +149,11 @@ fun WarVoicesAppScreen(
                     onToggleNarratorBridges = onToggleNarratorBridges,
                     onSpeechVolChange = onSpeechVolChange,
                     onBedVolChange = onBedVolChange,
+                    onToggleAutoDelay = onToggleAutoDelay,
                     onGapMaxChange = onGapMaxChange,
                     onToggleRatioLock = onToggleRatioLock,
                     onResetVolumes = onResetVolumes,
+                    onResetAllSettings = onResetAllSettings,
                     onToggleBed = onToggleBed,
                     onSelectBed = onSelectBed,
                     onBrowseBed = onBrowseBed,
@@ -296,9 +300,11 @@ private fun LiveTab(
     onToggleNarratorBridges: (Boolean) -> Unit,
     onSpeechVolChange: (Float) -> Unit,
     onBedVolChange: (Float) -> Unit,
+    onToggleAutoDelay: (Boolean) -> Unit,
     onGapMaxChange: (Float) -> Unit,
     onToggleRatioLock: () -> Unit,
     onResetVolumes: () -> Unit,
+    onResetAllSettings: () -> Unit,
     onToggleBed: () -> Unit,
     onSelectBed: (String?) -> Unit,
     onBrowseBed: () -> Unit,
@@ -570,11 +576,24 @@ private fun LiveTab(
                         range = 0f..1.5f,
                         onValueChange = onSpeechVolChange,
                     )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = config.autoDelayMode,
+                            onCheckedChange = onToggleAutoDelay,
+                            colors = CheckboxDefaults.colors(checkedColor = BrassGold),
+                        )
+                        Text(
+                            text = if (config.autoDelayMode) "Auto Delay (Optimal 1.2–3.2 s)" else "Auto Delay (Manual Gap)",
+                            fontSize = 12.sp,
+                            color = TextPrimary,
+                        )
+                    }
                     LabeledSlider(
                         label = "Random Gap",
-                        valueText = "${String.format("%.1f", config.gapMinS)}–${String.format("%.1f", config.gapMaxS)}s",
-                        value = config.gapMaxS,
+                        valueText = if (config.autoDelayMode) "1.2–3.2s" else "${String.format("%.1f", config.gapMinS)}–${String.format("%.1f", config.gapMaxS)}s",
+                        value = if (config.autoDelayMode) 3.2f else config.gapMaxS,
                         range = 0.5f..6.0f,
+                        enabled = !config.autoDelayMode,
                         onValueChange = onGapMaxChange,
                     )
 
@@ -652,6 +671,16 @@ private fun LiveTab(
                                 color = TextMuted,
                             )
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    OutlinedButton(
+                        onClick = onResetAllSettings,
+                        border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.6f)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("↺ Reset All Settings to Default", color = Color(0xFFFFB4AA), fontSize = 11.5.sp)
                     }
                 }
             }
@@ -980,17 +1009,18 @@ private fun LabeledSlider(
     valueText: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
+    enabled: Boolean = true,
     onValueChange: (Float) -> Unit,
 ) {
     var local by remember(value) { mutableFloatStateOf(value) }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text(label, fontSize = 11.5.sp, color = TextMuted, modifier = Modifier.width(72.dp))
+        Text(label, fontSize = 11.5.sp, color = if (enabled) TextMuted else TextMuted.copy(alpha = 0.5f), modifier = Modifier.width(72.dp))
         Text(
             valueText,
             fontSize = 11.sp,
             fontFamily = FontFamily.Monospace,
-            color = TextPrimary,
-            modifier = Modifier.width(46.dp),
+            color = if (enabled) TextPrimary else TextMuted,
+            modifier = Modifier.width(56.dp),
         )
         Slider(
             value = local,
@@ -998,6 +1028,7 @@ private fun LabeledSlider(
                 local = it
                 onValueChange(it)
             },
+            enabled = enabled,
             valueRange = range,
             colors = SliderDefaults.colors(thumbColor = BrassGold, activeTrackColor = BrassGold),
             modifier = Modifier.weight(1f),
