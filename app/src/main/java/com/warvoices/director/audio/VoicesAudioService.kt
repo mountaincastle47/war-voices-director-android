@@ -119,6 +119,7 @@ class VoicesAudioService : Service() {
     private lateinit var mediaSession: MediaSessionCompat
     private lateinit var audioManager: AudioManager
     private var focusRequest: AudioFocusRequest? = null
+    private var pausedByTransientFocusLoss = false
 
     @Volatile private var liveSpeechVol = 1.0f
     @Volatile private var liveBedVol = 0.25f
@@ -150,7 +151,7 @@ class VoicesAudioService : Service() {
                 override fun onSkipToNext() { skipSpeech() }
                 override fun onStop() { stopEngine() }
             })
-            isActive = true
+            isActive = currentConfig.mediaPlayerMode
         }
 
         // Load manifest immediately so UI filters work before playback starts
@@ -235,7 +236,13 @@ class VoicesAudioService : Service() {
         val manifest = currentManifest ?: return
         val packSource = currentPack ?: return
 
-        requestAudioFocus()
+        if (currentConfig.mediaPlayerMode) {
+            mediaSession.isActive = true
+            requestAudioFocus()
+        } else {
+            mediaSession.isActive = false
+            abandonAudioFocus()
+        }
         acquireWakeLock()
         running.set(true)
         paused.set(false)
@@ -274,11 +281,36 @@ class VoicesAudioService : Service() {
     }
 
     fun setPaused(p: Boolean) {
+        pausedByTransientFocusLoss = false
         paused.set(p)
+        if (!p && currentConfig.mediaPlayerMode && running.get()) {
+            requestAudioFocus()
+        }
         _hudState.value = _hudState.value.copy(paused = p)
         val st = _hudState.value
-        updateMediaSession(st)
+        if (currentConfig.mediaPlayerMode) {
+            updateMediaSession(st)
+        }
         updateNotification(st)
+    }
+
+    fun setMediaPlayerMode(enabled: Boolean) {
+        if (currentConfig.mediaPlayerMode == enabled) return
+        updateConfig { it.copy(mediaPlayerMode = enabled) }
+        if (enabled) {
+            mediaSession.isActive = true
+            if (running.get() && !paused.get()) {
+                requestAudioFocus()
+            }
+            updateMediaSession(_hudState.value)
+        } else {
+            pausedByTransientFocusLoss = false
+            abandonAudioFocus()
+            mediaSession.isActive = false
+        }
+        if (running.get()) {
+            updateNotification(_hudState.value)
+        }
     }
 
     fun skipSpeech() {
@@ -396,8 +428,8 @@ class VoicesAudioService : Service() {
     }
 
     fun setGapMax(maxS: Float) {
-        val mx = maxS.coerceIn(0f, 15f)
-        val mn = (mx * 0.4f).coerceIn(0f, mx)
+        val mx = maxS.coerceIn(0.5f, 6.0f)
+        val mn = (mx * 0.4f).coerceIn(0.3f, mx)
         updateConfig { it.copy(gapMinS = mn, gapMaxS = mx) }
         cmdQueue.add(AudioCommand.SetGapRange(mn, mx))
     }
@@ -682,7 +714,7 @@ class VoicesAudioService : Service() {
         val playPauseIcon = if (isPaused) R.drawable.ic_media_play else R.drawable.ic_media_pause
         val bedIcon = if (liveBedEnabled) R.drawable.ic_media_bed_on else R.drawable.ic_media_bed_off
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_voices)
             .setContentTitle(title)
             .setContentText(subtitle)
@@ -694,12 +726,15 @@ class VoicesAudioService : Service() {
             .addAction(R.drawable.ic_media_front, "Next Front", servicePendingIntent(ACTION_NEXT_FRONT, 3))
             .addAction(bedIcon, "Bed", servicePendingIntent(ACTION_TOGGLE_BED, 4))
             .addAction(R.drawable.ic_media_stop, "Stop", servicePendingIntent(ACTION_STOP, 5))
-            .setStyle(
+
+        if (currentConfig.mediaPlayerMode) {
+            builder.setStyle(
                 androidx.media.app.NotificationCompat.MediaStyle()
                     .setMediaSession(mediaSession.sessionToken)
                     .setShowActionsInCompactView(0, 1, 2)
             )
-            .build()
+        }
+        return builder.build()
     }
 
     private fun updateNotification(st: HudState) {
@@ -739,6 +774,7 @@ class VoicesAudioService : Service() {
     }
 
     private fun requestAudioFocus() {
+        abandonAudioFocus()
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -747,8 +783,31 @@ class VoicesAudioService : Service() {
                     .build()
             )
             .setOnAudioFocusChangeListener { change ->
+                if (!currentConfig.mediaPlayerMode) return@setOnAudioFocusChangeListener
                 when (change) {
-                    AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> setPaused(true)
+                    AudioManager.AUDIOFOCUS_LOSS -> {
+                        pausedByTransientFocusLoss = false
+                        paused.set(true)
+                        _hudState.value = _hudState.value.copy(paused = true)
+                        updateNotification(_hudState.value)
+                    }
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                        if (!paused.get()) {
+                            pausedByTransientFocusLoss = true
+                            paused.set(true)
+                            _hudState.value = _hudState.value.copy(paused = true)
+                            updateNotification(_hudState.value)
+                        }
+                    }
+                    AudioManager.AUDIOFOCUS_GAIN -> {
+                        if (pausedByTransientFocusLoss) {
+                            pausedByTransientFocusLoss = false
+                            paused.set(false)
+                            _hudState.value = _hudState.value.copy(paused = false)
+                            updateNotification(_hudState.value)
+                        }
+                    }
                 }
             }
             .build()

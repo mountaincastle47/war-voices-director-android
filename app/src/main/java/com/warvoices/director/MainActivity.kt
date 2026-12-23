@@ -180,8 +180,16 @@ class MainActivity : ComponentActivity() {
                         audioService?.analyzeSelectedBed(apply = true)
                         syncConfig()
                     },
+                    onSetMediaPlayerMode = { enabled ->
+                        audioService?.setMediaPlayerMode(enabled)
+                        syncConfig()
+                    },
                     onToggleAutoClear = { ac ->
                         audioService?.setLogLimit(ac, configState.logMaxLines)
+                        syncConfig()
+                    },
+                    onSetLogMaxLines = { cap ->
+                        audioService?.setLogLimit(configState.logAutoClear, cap)
                         syncConfig()
                     },
                     onClearHistory = { audioService?.clearHistory() },

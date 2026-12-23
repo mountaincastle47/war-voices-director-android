@@ -93,7 +93,9 @@ fun WarVoicesAppScreen(
     onSelectBed: (String?) -> Unit,
     onBrowseBed: () -> Unit,
     onAnalyzeBed: () -> Unit,
+    onSetMediaPlayerMode: (Boolean) -> Unit,
     onToggleAutoClear: (Boolean) -> Unit,
+    onSetLogMaxLines: (Int) -> Unit,
     onClearHistory: () -> Unit,
     onImportPackFolder: () -> Unit,
     onStartExport: (minutes: Double, seedText: String, front: String, faction: String, englishOnly: Boolean, narratorBridges: Boolean, includeBed: Boolean) -> Unit,
@@ -151,7 +153,9 @@ fun WarVoicesAppScreen(
                     onSelectBed = onSelectBed,
                     onBrowseBed = onBrowseBed,
                     onAnalyzeBed = onAnalyzeBed,
+                    onSetMediaPlayerMode = onSetMediaPlayerMode,
                     onToggleAutoClear = onToggleAutoClear,
+                    onSetLogMaxLines = onSetLogMaxLines,
                     onClearHistory = onClearHistory,
                     onImportPackFolder = onImportPackFolder,
                 )
@@ -297,7 +301,9 @@ private fun LiveTab(
     onSelectBed: (String?) -> Unit,
     onBrowseBed: () -> Unit,
     onAnalyzeBed: () -> Unit,
+    onSetMediaPlayerMode: (Boolean) -> Unit,
     onToggleAutoClear: (Boolean) -> Unit,
+    onSetLogMaxLines: (Int) -> Unit,
     onClearHistory: () -> Unit,
     onImportPackFolder: () -> Unit,
 ) {
@@ -453,6 +459,42 @@ private fun LiveTab(
 
         Spacer(modifier = Modifier.height(6.dp))
 
+        // Playback Mode Toggle: Mix (With Apps) vs Media Player
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(
+                onClick = { onSetMediaPlayerMode(false) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (!config.mediaPlayerMode) BrassDim else CardElevated,
+                ),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("🔊 Mix (With Apps)", color = Color.White, fontSize = 11.sp, maxLines = 1)
+            }
+            Button(
+                onClick = { onSetMediaPlayerMode(true) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (config.mediaPlayerMode) BrassDim else CardElevated,
+                ),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("🎵 Media Player", color = Color.White, fontSize = 11.sp, maxLines = 1)
+            }
+        }
+        Text(
+            text = if (config.mediaPlayerMode) {
+                "Full notification & lock-screen player (pauses other media)"
+            } else {
+                "Plays alongside YouTube, Spotify & other apps"
+            },
+            color = TextMuted,
+            fontSize = 10.sp,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
         // Collapsible Filters & Mix header
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -527,10 +569,10 @@ private fun LiveTab(
                         onValueChange = onSpeechVolChange,
                     )
                     LabeledSlider(
-                        label = "Pause Gap",
-                        valueText = "${String.format("%.1f", config.gapMaxS)} s",
+                        label = "Random Gap",
+                        valueText = "${String.format("%.1f", config.gapMinS)}–${String.format("%.1f", config.gapMaxS)}s",
                         value = config.gapMaxS,
-                        range = 0f..15f,
+                        range = 0.5f..6.0f,
                         onValueChange = onGapMaxChange,
                     )
 
@@ -632,24 +674,53 @@ private fun LiveTab(
                     Text(
                         text = "LIVE SUBTITLES (${hud.history.size})",
                         color = BrassGold,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        var linesMenu by remember { mutableStateOf(false) }
                         Checkbox(
                             checked = autoScroll,
                             onCheckedChange = { autoScroll = it },
                             colors = CheckboxDefaults.colors(checkedColor = BrassGold),
                         )
-                        Text("Scroll", fontSize = 10.5.sp, color = TextMuted)
+                        Text("Scroll", fontSize = 10.sp, color = TextMuted)
                         Checkbox(
                             checked = config.logAutoClear,
                             onCheckedChange = onToggleAutoClear,
                             colors = CheckboxDefaults.colors(checkedColor = BrassGold),
                         )
-                        Text("Trim", fontSize = 10.5.sp, color = TextMuted)
-                        TextButton(onClick = onClearHistory) {
-                            Text("Clear", fontSize = 11.sp, color = TextMuted)
+                        Text("Auto-clear", fontSize = 10.sp, color = TextMuted)
+                        Box {
+                            TextButton(
+                                onClick = { linesMenu = true },
+                                enabled = config.logAutoClear,
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                            ) {
+                                Text(
+                                    "${config.logMaxLines}L ▾",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (config.logAutoClear) BrassGold else TextMuted,
+                                )
+                            }
+                            DropdownMenu(expanded = linesMenu, onDismissRequest = { linesMenu = false }) {
+                                listOf(50, 100, 150, 300, 500).forEach { cap ->
+                                    DropdownMenuItem(
+                                        text = { Text("$cap lines", fontSize = 12.sp) },
+                                        onClick = {
+                                            linesMenu = false
+                                            onSetLogMaxLines(cap)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        TextButton(
+                            onClick = onClearHistory,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        ) {
+                            Text("Clear", fontSize = 10.sp, color = TextMuted)
                         }
                     }
                 }

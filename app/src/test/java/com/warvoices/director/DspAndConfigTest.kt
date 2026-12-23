@@ -80,5 +80,12 @@ class DspAndConfigTest {
         assertEquals(1, dirty.speechesPerFront)
         assertEquals(10, dirty.logMaxLines)
         assertTrue(dirty.gapMaxS >= dirty.gapMinS)
+
+        val def = VoicesConfig()
+        assertEquals(false, def.mediaPlayerMode)
+        assertTrue(def.logAutoClear)
+        assertEquals(150, def.logMaxLines)
+        assertEquals(1.2f, def.gapMinS, 1e-4f)
+        assertEquals(3.2f, def.gapMaxS, 1e-4f)
     }
 }

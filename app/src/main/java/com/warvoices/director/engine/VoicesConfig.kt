@@ -16,8 +16,9 @@ data class VoicesConfig(
     val englishOnly: Boolean = false,
     val narratorBridges: Boolean = true,
     val speechesPerFront: Int = 3,
-    val gapMinS: Float = 2.0f,
-    val gapMaxS: Float = 5.0f,
+    val gapMinS: Float = 1.2f,
+    val gapMaxS: Float = 3.2f,
+    val mediaPlayerMode: Boolean = false,
     val logAutoClear: Boolean = true,
     val logMaxLines: Int = 150,
     val customPackUri: String? = null,
@@ -26,8 +27,8 @@ data class VoicesConfig(
         val sv = if (speechVol.isFinite()) speechVol.coerceIn(0.0f, 1.5f) else 1.0f
         val bv = if (bedVol.isFinite()) bedVol.coerceIn(0.0f, 1.0f) else 0.25f
         val ratio = if (bedToSpeechRatio.isFinite()) bedToSpeechRatio.coerceIn(0.0f, 1.5f) else 0.25f
-        val gMin = if (gapMinS.isFinite()) gapMinS.coerceIn(0.0f, 15.0f) else 2.0f
-        val gMax = if (gapMaxS.isFinite()) gapMaxS.coerceIn(gMin, 20.0f) else gMin.coerceAtLeast(5.0f)
+        val gMin = if (gapMinS.isFinite()) gapMinS.coerceIn(0.3f, 6.0f) else 1.2f
+        val gMax = if (gapMaxS.isFinite()) gapMaxS.coerceIn(gMin, 6.0f) else gMin.coerceAtLeast(3.2f)
         val front = frontFilter.trim().ifEmpty { "all" }
         val faction = factionFilter.trim().ifEmpty { "all" }
         return copy(
