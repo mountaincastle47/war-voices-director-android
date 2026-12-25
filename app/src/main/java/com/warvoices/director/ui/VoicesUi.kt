@@ -2,6 +2,8 @@ package com.warvoices.director.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,57 +12,64 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.warvoices.director.audio.BedItem
@@ -70,9 +79,8 @@ import com.warvoices.director.audio.SubtitleLogLine
 import com.warvoices.director.engine.Front
 import com.warvoices.director.engine.SpeechRole
 import com.warvoices.director.engine.VoicesConfig
+import com.warvoices.director.engine.formatBedLabel
 import kotlin.math.roundToInt
-
-enum class AppTab { LIVE, EXPORT }
 
 @Composable
 fun WarVoicesAppScreen(
@@ -111,188 +119,273 @@ fun WarVoicesAppScreen(
     onStartExport: (minutes: Double, seedText: String, front: String, faction: String, languages: List<String>, narratorBridges: Boolean, includeBed: Boolean) -> Unit,
     onCancelExport: () -> Unit,
 ) {
-    var activeTab by remember { mutableStateOf(AppTab.LIVE) }
+    var selectedTab by remember { mutableIntStateOf(0) }
 
-    Scaffold(
-        containerColor = BgDark,
-        bottomBar = {
-            NavigationBar(containerColor = CardDark) {
-                NavigationBarItem(
-                    selected = activeTab == AppTab.LIVE,
-                    onClick = { activeTab = AppTab.LIVE },
-                    icon = { Text("🎙", fontSize = 16.sp) },
-                    label = { Text("Live Player") },
-                )
-                NavigationBarItem(
-                    selected = activeTab == AppTab.EXPORT,
-                    onClick = { activeTab = AppTab.EXPORT },
-                    icon = { Text("💾", fontSize = 16.sp) },
-                    label = { Text("Export") },
-                )
-            }
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            HeaderCard(hud = hud)
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (activeTab == AppTab.LIVE) {
-                LiveTab(
-                    hud = hud,
-                    config = config,
-                    beds = beds,
-                    onPlayPause = onPlayPause,
-                    onSkipSpeech = onSkipSpeech,
-                    onNextFront = onNextFront,
-                    onStop = onStop,
-                    onSelectFront = onSelectFront,
-                    onSelectFaction = onSelectFaction,
-                    onToggleLanguage = onToggleLanguage,
-                    onToggleNarratorBridges = onToggleNarratorBridges,
-                    onSpeechVolChange = onSpeechVolChange,
-                    onBedVolChange = onBedVolChange,
-                    onToggleAutoDelay = onToggleAutoDelay,
-                    onGapMaxChange = onGapMaxChange,
-                    onToggleRatioLock = onToggleRatioLock,
-                    onResetVolumes = onResetVolumes,
-                    onResetAllSettings = onResetAllSettings,
-                    onToggleBed = onToggleBed,
-                    onSelectBed = onSelectBed,
-                    onBrowseBed = onBrowseBed,
-                    onAnalyzeBed = onAnalyzeBed,
-                    onSetMediaPlayerMode = onSetMediaPlayerMode,
-                    onToggleAutoScroll = onToggleAutoScroll,
-                    onToggleAutoClear = onToggleAutoClear,
-                    onSetLogMaxLines = onSetLogMaxLines,
-                    onClearHistory = onClearHistory,
-                    onImportPackFolder = onImportPackFolder,
-                )
-            } else {
-                ExportTab(
-                    hud = hud,
-                    config = config,
-                    exportRunning = exportRunning,
-                    exportProgress = exportProgress,
-                    exportSummary = exportSummary,
-                    exportError = exportError,
-                    onStartExport = onStartExport,
-                    onCancelExport = onCancelExport,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeaderCard(hud: HudState) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = CardDark),
-        border = BorderStroke(1.dp, BorderDark),
-        shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.fillMaxWidth(),
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(TacColors.Bg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "VOICES OF WAR",
-                    color = BrassGold,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp,
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val badgeColor = when (hud.currentFront) {
-                        Front.WESTERN -> Color(0xFF544830)
-                        Front.ITALIAN -> Color(0xFF386044)
-                        Front.EASTERN -> Color(0xFF4C526C)
-                        Front.MIDDLE_EAST -> Color(0xFF8A5C2A)
-                        Front.AIR_ASSAULT -> Color(0xFF3E607E)
-                        Front.OTHER -> Color(0xFF4A4A4A)
-                    }
-                    Surface(
-                        color = badgeColor,
-                        shape = RoundedCornerShape(4.dp),
-                    ) {
-                        Text(
-                            text = hud.currentFront.badgeLabel,
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "${fmtHhMmSs(hud.elapsedS)} · ${hud.matchingPoolSize} clips",
-                        color = TextMuted,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                }
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Surface(
-                    color = if (hud.limiterActive) DangerRed else CardElevated,
-                    shape = RoundedCornerShape(4.dp),
-                ) {
-                    Text(
-                        text = if (hud.limiterActive) "LIM -${String.format("%.1f", hud.limiterGrDb)}dB" else "LIM -1.5 OK",
-                        color = if (hud.limiterActive) Color.White else TextMuted,
-                        fontSize = 9.5.sp,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                VuBar("L", hud.peakLDbfs)
-                Spacer(modifier = Modifier.height(2.dp))
-                VuBar("R", hud.peakRDbfs)
-            }
-        }
-    }
-}
+        HeaderCard(
+            hud = hud,
+            config = config,
+            onSetMediaPlayerMode = onSetMediaPlayerMode,
+        )
 
-@Composable
-private fun VuBar(label: String, dbfs: Float) {
-    val norm = ((dbfs + 60f) / 60f).coerceIn(0f, 1f)
-    val fillCol = when {
-        dbfs > -3f -> DangerRed
-        dbfs > -12f -> BrassGold
-        else -> OkGreen
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = TextMuted)
-        Spacer(modifier = Modifier.width(4.dp))
-        Box(
+        Spacer(Modifier.height(6.dp))
+
+        TabRow(
+            selectedTabIndex = selectedTab,
+            containerColor = TacColors.CardBg,
+            contentColor = TacColors.AccentGreen,
             modifier = Modifier
-                .width(68.dp)
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color(0xFF0E0D0C)),
+                .clip(RoundedCornerShape(6.dp))
+                .border(1.dp, TacColors.CardBorder, RoundedCornerShape(6.dp)),
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(norm)
-                    .height(6.dp)
-                    .background(fillCol),
+            Tab(
+                selected = selectedTab == 0,
+                onClick = { selectedTab = 0 },
+                text = { Text("LIVE PLAYER", fontWeight = FontWeight.Bold, fontSize = 12.sp) },
+            )
+            Tab(
+                selected = selectedTab == 1,
+                onClick = { selectedTab = 1 },
+                text = { Text("OFFLINE EXPORT", fontWeight = FontWeight.Bold, fontSize = 12.sp) },
+            )
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        if (selectedTab == 0) {
+            LiveTab(
+                hud = hud,
+                config = config,
+                beds = beds,
+                onPlayPause = onPlayPause,
+                onSkipSpeech = onSkipSpeech,
+                onNextFront = onNextFront,
+                onStop = onStop,
+                onSelectFront = onSelectFront,
+                onSelectFaction = onSelectFaction,
+                onToggleLanguage = onToggleLanguage,
+                onToggleNarratorBridges = onToggleNarratorBridges,
+                onSpeechVolChange = onSpeechVolChange,
+                onBedVolChange = onBedVolChange,
+                onToggleAutoDelay = onToggleAutoDelay,
+                onGapMaxChange = onGapMaxChange,
+                onToggleRatioLock = onToggleRatioLock,
+                onResetVolumes = onResetVolumes,
+                onResetAllSettings = onResetAllSettings,
+                onToggleBed = onToggleBed,
+                onSelectBed = onSelectBed,
+                onBrowseBed = onBrowseBed,
+                onAnalyzeBed = onAnalyzeBed,
+                onToggleAutoScroll = onToggleAutoScroll,
+                onToggleAutoClear = onToggleAutoClear,
+                onSetLogMaxLines = onSetLogMaxLines,
+                onClearHistory = onClearHistory,
+                onImportPackFolder = onImportPackFolder,
+            )
+        } else {
+            ExportTab(
+                hud = hud,
+                config = config,
+                exportRunning = exportRunning,
+                exportProgress = exportProgress,
+                exportSummary = exportSummary,
+                exportError = exportError,
+                onStartExport = onStartExport,
+                onCancelExport = onCancelExport,
             )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun TacticalCard(
+    modifier: Modifier = Modifier,
+    bgColor: Color = TacColors.CardBg,
+    borderColor: Color = TacColors.CardBorder,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(6.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun HeaderCard(
+    hud: HudState,
+    config: VoicesConfig,
+    onSetMediaPlayerMode: (Boolean) -> Unit,
+) {
+    TacticalCard {
+        // Row 1: App Title + Limiter LED
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "WAR VOICES DIRECTOR",
+                color = TacColors.AccentGreen,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 16.sp,
+                letterSpacing = 0.8.sp,
+                maxLines = 1,
+            )
+            val limBg = if (hud.limiterActive) Color(0xFFD74132) else Color(0xFF1E2C26)
+            val limFg = if (hud.limiterActive) Color.White else Color(0xFF6E9680)
+            val limTxt = if (hud.limiterActive) {
+                "LIM -%.1f dB".format(hud.limiterGrDb)
+            } else {
+                "LIM -1.5 OK"
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(limBg)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    limTxt,
+                    color = limFg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.5.sp,
+                    maxLines = 1,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        // Row 2: Front badge + clock/clips on left, Stereo VU on right
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(frontBadgeColor(hud.currentFront))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = hud.currentFront.badgeLabel,
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = "${fmtHhMmSs(hud.elapsedS)} · ${hud.matchingPoolSize} clips",
+                    color = TacColors.MutedText,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                )
+            }
+
+            Spacer(Modifier.width(8.dp))
+
+            Column(horizontalAlignment = Alignment.End) {
+                VuMeterBar("L", hud.peakLDbfs)
+                Spacer(Modifier.height(3.dp))
+                VuMeterBar("R", hud.peakRDbfs)
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        // Row 3: Mix (With Apps) vs Media Player mode toggle
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            CompactActionBtn(
+                text = "🔊 Mix (With Apps)",
+                fill = if (!config.mediaPlayerMode) TacColors.ActiveFill else TacColors.NeutralBtn,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(30.dp),
+                onClick = { onSetMediaPlayerMode(false) },
+            )
+            CompactActionBtn(
+                text = "🎵 Media Player",
+                fill = if (config.mediaPlayerMode) TacColors.ActiveFill else TacColors.NeutralBtn,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(30.dp),
+                onClick = { onSetMediaPlayerMode(true) },
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = if (config.mediaPlayerMode) {
+                "Full notification & lock-screen player (pauses other media)"
+            } else {
+                "Plays alongside YouTube, Spotify & other apps"
+            },
+            color = TacColors.MutedText,
+            fontSize = 10.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun VuMeterBar(label: String, dbfs: Float) {
+    val norm = ((dbfs + 48f) / 48f).coerceIn(0f, 1f)
+    val barColor = when {
+        dbfs > -3f -> TacColors.MeterRed
+        dbfs > -10f -> TacColors.MeterYellow
+        else -> TacColors.MeterGreen
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = TacColors.MutedText, fontFamily = FontFamily.Monospace, fontSize = 9.5.sp)
+        Spacer(Modifier.width(4.dp))
+        Box(
+            modifier = Modifier
+                .width(74.dp)
+                .height(6.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(TacColors.MeterBg),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(norm)
+                    .background(barColor),
+            )
+        }
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = "%5.1f".format(dbfs.coerceAtLeast(-60f)),
+            color = TacColors.MutedText,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 9.sp,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LiveTab(
     hud: HudState,
@@ -317,431 +410,180 @@ private fun LiveTab(
     onSelectBed: (String?) -> Unit,
     onBrowseBed: () -> Unit,
     onAnalyzeBed: () -> Unit,
-    onSetMediaPlayerMode: (Boolean) -> Unit,
     onToggleAutoScroll: (Boolean) -> Unit,
     onToggleAutoClear: (Boolean) -> Unit,
     onSetLogMaxLines: (Int) -> Unit,
     onClearHistory: () -> Unit,
     onImportPackFolder: () -> Unit,
 ) {
-    val scroll = rememberScrollState()
-    var showMixControls by remember { mutableStateOf(false) }
+    val logListState = rememberLazyListState()
+    LaunchedEffect(hud.historyVersion, config.logAutoScroll) {
+        if (config.logAutoScroll && hud.history.isNotEmpty()) {
+            logListState.animateScrollToItem(hud.history.lastIndex)
+        }
+    }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Pack missing banner (Public copyright-safe edition)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(bottom = 16.dp),
+    ) {
+        // Pack missing warning banner
         if (!hud.hasPack) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF2B1C16)),
-                border = BorderStroke(1.dp, BrassGold),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+            item {
+                TacticalCard(bgColor = Color(0xFF2E1818), borderColor = Color(0xFFB44848)) {
                     Text(
                         text = "NO SPEECH PACK LOADED",
-                        color = BrassGold,
+                        color = TacColors.RedSoft,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.5.sp,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = hud.packError
-                            ?: "Import a folder containing manifest.json and clips/*.opus (or .flac/.ogg/.mp3) to start playback.",
-                        color = TextPrimary,
                         fontSize = 12.sp,
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Button(
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = hud.packError
+                            ?: "Public build excludes copyrighted audio. Import a local folder containing manifest.json and clips/.",
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    CompactActionBtn(
+                        text = "Import Pack Folder",
+                        fill = TacColors.ActiveFill,
                         onClick = onImportPackFolder,
-                        colors = ButtonDefaults.buttonColors(containerColor = BrassDim),
-                    ) {
-                        Text("Import Speech Pack Folder…", color = Color.White)
+                    )
+                }
+            }
+        }
+
+        // 1. Now Playing & Transport Card
+        item {
+            TacticalCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    val (badgeTxt, badgeColor) = when {
+                        hud.currentRole == SpeechRole.NARRATION -> "NARRATOR BRIDGE" to TacColors.Amber
+                        hud.currentRole == SpeechRole.VICTORY -> "VICTORY SPEECH" to TacColors.Gold
+                        else -> "NOW PLAYING" to TacColors.AccentHeader
+                    }
+                    Text(
+                        text = badgeTxt,
+                        color = badgeColor,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        letterSpacing = 0.6.sp,
+                    )
+                    if (hud.usedFallbackPool) {
+                        Text(
+                            text = "FALLBACK POOL",
+                            color = TacColors.Amber,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.5.sp,
+                        )
                     }
                 }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-        }
 
-        // Now Playing Card
-        val nowPlayingAccent = when (hud.currentRole) {
-            SpeechRole.NARRATION -> NarratorGold
-            SpeechRole.VICTORY -> Color(0xFFF5D26E)
-            else -> BorderDark
-        }
-        Card(
-            colors = CardDefaults.cardColors(containerColor = CardDark),
-            border = BorderStroke(1.dp, nowPlayingAccent),
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                val statusLabel = when {
-                    !hud.isRunning -> "READY"
-                    hud.paused -> "PAUSED"
-                    hud.inPauseGap -> "BETWEEN SPEECHES"
-                    hud.currentRole == SpeechRole.NARRATION -> "NARRATOR"
-                    hud.currentRole == SpeechRole.VICTORY -> "VICTORY"
-                    else -> "NOW PLAYING"
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = statusLabel,
-                        color = when (hud.currentRole) {
-                            SpeechRole.NARRATION -> NarratorGold
-                            SpeechRole.VICTORY -> Color(0xFFF5D26E)
-                            else -> BrassGold
-                        },
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (hud.currentOperation.isNotBlank()) "${hud.currentOperation} — ${hud.currentMap}" else hud.currentTitle,
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (hud.currentFaction.isNotBlank()) {
-                    Text(
-                        text = "${hud.currentFaction} (${hud.currentLanguage}) · ${hud.currentFront.displayName} · ${hud.currentRole.displayName}",
-                        color = TextMuted,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                val frac = if (hud.clipDurationS > 0.0) {
-                    (hud.clipElapsedS / hud.clipDurationS).toFloat().coerceIn(0f, 1f)
-                } else 0f
-                LinearProgressIndicator(
-                    progress = { frac },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp)),
-                    color = if (hud.currentRole == SpeechRole.NARRATION) NarratorGold else BrassGold,
-                    trackColor = CardElevated,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(fmtMmSs(hud.clipElapsedS), fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = TextMuted)
-                    Text(fmtMmSs(hud.clipDurationS), fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = TextMuted)
-                }
-            }
-        }
+                Spacer(Modifier.height(4.dp))
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Transport Buttons
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val playLabel = when {
-                !hud.isRunning -> "▶ Start"
-                hud.paused -> "▶ Resume"
-                else -> "⏸ Pause"
-            }
-            Button(
-                onClick = onPlayPause,
-                enabled = hud.hasPack,
-                colors = ButtonDefaults.buttonColors(containerColor = BrassDim),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                modifier = Modifier.weight(1f),
-            ) { Text(playLabel, color = Color.White, fontSize = 12.sp, maxLines = 1) }
-
-            OutlinedButton(
-                onClick = onSkipSpeech,
-                enabled = hud.isRunning,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                modifier = Modifier.weight(1f),
-            ) { Text("⏭ Speech", fontSize = 12.sp, maxLines = 1) }
-
-            OutlinedButton(
-                onClick = onNextFront,
-                enabled = hud.hasPack,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                modifier = Modifier.weight(1f),
-            ) { Text("🗺 Front", fontSize = 12.sp, maxLines = 1) }
-
-            OutlinedButton(
-                onClick = onStop,
-                enabled = hud.isRunning,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-            ) { Text("■", fontSize = 12.sp) }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // Playback Mode Toggle: Mix (With Apps) vs Media Player
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(
-                onClick = { onSetMediaPlayerMode(false) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (!config.mediaPlayerMode) BrassDim else CardElevated,
-                ),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("🔊 Mix (With Apps)", color = Color.White, fontSize = 11.sp, maxLines = 1)
-            }
-            Button(
-                onClick = { onSetMediaPlayerMode(true) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (config.mediaPlayerMode) BrassDim else CardElevated,
-                ),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("🎵 Media Player", color = Color.White, fontSize = 11.sp, maxLines = 1)
-            }
-        }
-        Text(
-            text = if (config.mediaPlayerMode) {
-                "Full notification & lock-screen player (pauses other media)"
-            } else {
-                "Plays alongside YouTube, Spotify & other apps"
-            },
-            color = TextMuted,
-            fontSize = 10.sp,
-            modifier = Modifier.padding(top = 2.dp),
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // Compact Filters, Mix & Ambience Sheet Trigger
-        val summaryLang = when (config.selectedLanguages.size) {
-            0 -> "All langs"
-            1 -> config.selectedLanguages[0]
-            else -> "${config.selectedLanguages.size} langs"
-        }
-        val summaryDelay = if (config.autoDelayMode) "Auto Delay" else "${String.format("%.1f", config.gapMaxS)}s"
-        val summaryBed = if (config.bedEnabled) "Bed ON" else "Bed OFF"
-        OutlinedButton(
-            onClick = { showMixControls = true },
-            border = BorderStroke(1.dp, BorderDark),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
                 Text(
-                    text = "⚙ Filters, Mix & Ambience",
-                    color = BrassGold,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = "$summaryLang · ${(config.speechVol * 100).roundToInt()}% · $summaryDelay · $summaryBed",
-                    color = TextMuted,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
+                    text = if (hud.currentOperation.isNotBlank()) {
+                        "${hud.currentOperation}  ·  ${hud.currentMap}"
+                    } else {
+                        hud.currentTitle
+                    },
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-        }
-        Spacer(modifier = Modifier.height(6.dp))
+                if (hud.currentFaction.isNotBlank()) {
+                    Text(
+                        text = "${hud.currentFaction}  ·  ${hud.currentLanguage}  ·  ${hud.currentRole.displayName}",
+                        color = TacColors.MutedText,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
 
-        if (showMixControls) {
-            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ModalBottomSheet(
-                onDismissRequest = { showMixControls = false },
-                sheetState = sheetState,
-                containerColor = CardDark,
-                contentColor = TextPrimary,
-            ) {
-                Column(
+                Spacer(Modifier.height(6.dp))
+
+                val progress = if (hud.clipDurationS > 0.1) {
+                    (hud.clipElapsedS / hud.clipDurationS).toFloat().coerceIn(0f, 1f)
+                } else 0f
+                LinearProgressIndicator(
+                    progress = { progress },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(scroll)
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = when {
+                        hud.inPauseGap -> TacColors.MutedText
+                        hud.currentRole == SpeechRole.NARRATION -> TacColors.Amber
+                        else -> TacColors.AccentGreen
+                    },
+                    trackColor = TacColors.MeterBg,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = if (hud.inPauseGap) {
+                        "Inter-speech pause gap..."
+                    } else {
+                        "${fmtMmSs(hud.clipElapsedS)} / ${fmtMmSs(hud.clipDurationS)}"
+                    },
+                    color = TacColors.MutedText,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                // Transport buttons row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "FILTERS, MIX & AMBIENCE",
-                            color = BrassGold,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp,
-                        )
-                        TextButton(onClick = { showMixControls = false }) {
-                            Text("Done", color = BrassGold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                    val playLabel = when {
+                        !hud.isRunning -> "▶ Start"
+                        hud.paused -> "▶ Resume"
+                        else -> "⏸ Pause"
                     }
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CompactDropdown(
-                            label = "Front",
-                            current = if (config.frontFilter.equals("all", true)) "All Fronts"
-                            else Front.fromId(config.frontFilter)?.displayName ?: "All Fronts",
-                            options = listOf("all" to "All Fronts") + Front.entries.map { it.id to it.displayName },
-                            onSelected = onSelectFront,
-                            modifier = Modifier.weight(1f),
-                        )
-                        CompactDropdown(
-                            label = "Faction",
-                            current = if (config.factionFilter.equals("all", true)) "All Factions" else config.factionFilter,
-                            options = listOf("all" to "All Factions") + hud.factions.map { it to it },
-                            onSelected = onSelectFaction,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = config.narratorBridges,
-                            onCheckedChange = onToggleNarratorBridges,
-                            colors = CheckboxDefaults.colors(checkedColor = BrassGold),
-                        )
-                        Text("Narrator Bridges", fontSize = 12.sp, color = TextPrimary)
-                    }
-
-                    Text("Languages", fontSize = 11.5.sp, color = TextMuted)
-                    LanguageChipRow(
-                        available = hud.languages,
-                        selected = config.selectedLanguages,
-                        onToggle = onToggleLanguage,
+                    CompactActionBtn(
+                        text = playLabel,
+                        fill = if (!hud.isRunning || hud.paused) TacColors.BedOnFill else TacColors.NeutralBtn,
+                        enabled = hud.hasPack,
+                        modifier = Modifier.weight(1.08f),
+                        onClick = onPlayPause,
                     )
-
-                    LabeledSlider(
-                        label = "Speech Vol",
-                        valueText = "${(config.speechVol * 100).roundToInt()}%",
-                        value = config.speechVol,
-                        range = 0f..1.5f,
-                        onValueChange = onSpeechVolChange,
+                    CompactActionBtn(
+                        text = "⏭ Speech",
+                        enabled = hud.isRunning,
+                        modifier = Modifier.weight(0.95f),
+                        onClick = onSkipSpeech,
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = config.autoDelayMode,
-                            onCheckedChange = onToggleAutoDelay,
-                            colors = CheckboxDefaults.colors(checkedColor = BrassGold),
-                        )
-                        Text(
-                            text = if (config.autoDelayMode) "Auto Delay (Optimal 1.2–3.2 s)" else "Auto Delay (Manual Gap)",
-                            fontSize = 12.sp,
-                            color = TextPrimary,
-                        )
-                    }
-                    LabeledSlider(
-                        label = "Random Gap",
-                        valueText = if (config.autoDelayMode) "1.2–3.2s" else "${String.format("%.1f", config.gapMinS)}–${String.format("%.1f", config.gapMaxS)}s",
-                        value = if (config.autoDelayMode) 3.2f else config.gapMaxS,
-                        range = 0.5f..6.0f,
-                        enabled = !config.autoDelayMode,
-                        onValueChange = onGapMaxChange,
+                    CompactActionBtn(
+                        text = "🗺 Front",
+                        enabled = hud.hasPack,
+                        modifier = Modifier.weight(0.9f),
+                        onClick = onNextFront,
                     )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = onToggleRatioLock,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (config.volumeRatioLock) BrassDim else CardElevated,
-                            ),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                if (config.volumeRatioLock) "🔒 Ratio Locked (${(config.bedToSpeechRatio * 100).roundToInt()}%)"
-                                else "🔓 Ratio Unlocked",
-                                fontSize = 11.sp,
-                                color = Color.White,
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = onResetVolumes,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        ) { Text("↺ Reset", fontSize = 11.sp) }
-                    }
-
-                    // Ambience Bed Controls
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Button(
-                            onClick = onToggleBed,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (config.bedEnabled) BrassDim else Color(0xFF4C2826),
-                            ),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        ) { Text(if (config.bedEnabled) "BED: ON" else "BED: OFF", fontSize = 11.sp, color = Color.White) }
-
-                        val currentBedLabel = beds.firstOrNull { it.source == config.selectedBed }?.label
-                            ?: if (config.selectedBed == null) "None" else "Custom Loop"
-                        CompactDropdown(
-                            label = "Loop",
-                            current = currentBedLabel,
-                            options = listOf("" to "None (Speech Only)") + beds.map { it.source to it.label },
-                            onSelected = { picked -> onSelectBed(picked.ifBlank { null }) },
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedButton(
-                            onClick = onBrowseBed,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        ) { Text("Browse", fontSize = 11.sp) }
-                    }
-
-                    LabeledSlider(
-                        label = "Bed Vol",
-                        valueText = "${(config.bedVol * 100).roundToInt()}%",
-                        value = config.bedVol,
-                        range = 0f..1f,
-                        onValueChange = onBedVolChange,
+                    CompactActionBtn(
+                        text = "■ Stop",
+                        fill = if (hud.isRunning) TacColors.BedOffFill else TacColors.NeutralBtn,
+                        enabled = hud.isRunning,
+                        modifier = Modifier.weight(0.85f),
+                        onClick = onStop,
                     )
-
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onAnalyzeBed,
-                            enabled = config.selectedBed != null && !hud.bedAnalyzing,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(if (hud.bedAnalyzing) "Analyzing…" else "⚡ Analyze Bed", fontSize = 11.sp)
-                        }
-                        hud.bedAnalysis?.let { a ->
-                            Text(
-                                text = "Opt ${(a.optimalBedVol * 100).roundToInt()}% (RMS ${String.format("%.1f", a.rmsDbfs)} dB)",
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = TextMuted,
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedButton(
-                        onClick = onResetAllSettings,
-                        border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.6f)),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("↺ Reset All Settings to Default", color = Color(0xFFFFB4AA), fontSize = 12.sp)
-                    }
                 }
             }
         }
 
-        // Live Bilingual Subtitles Log
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF131210)),
-            border = BorderStroke(1.dp, BorderDark),
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        ) {
-            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp)) {
+        // 2. Live Subtitles Card (prominent, spacious, readable)
+        item {
+            TacticalCard(bgColor = TacColors.LogBg) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -749,50 +591,62 @@ private fun LiveTab(
                 ) {
                     Text(
                         text = "LIVE SUBTITLES (${hud.history.size})",
-                        color = BrassGold,
-                        fontSize = 11.5.sp,
+                        color = TacColors.AccentHeader,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.6.sp,
+                        fontSize = 11.5.sp,
                     )
-                    TextButton(
+                    CompactActionBtn(
+                        text = "Clear",
+                        modifier = Modifier.height(28.dp),
                         onClick = onClearHistory,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    ) {
-                        Text("Clear", fontSize = 11.sp, color = TextMuted)
-                    }
+                    )
                 }
+
+                Spacer(Modifier.height(4.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     var linesMenu by remember { mutableStateOf(false) }
-                    Checkbox(
-                        checked = config.logAutoScroll,
-                        onCheckedChange = onToggleAutoScroll,
-                        colors = CheckboxDefaults.colors(checkedColor = BrassGold),
-                        modifier = Modifier.size(30.dp),
-                    )
-                    Text("Auto-scroll", fontSize = 11.sp, color = TextPrimary)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Checkbox(
-                        checked = config.logAutoClear,
-                        onCheckedChange = onToggleAutoClear,
-                        colors = CheckboxDefaults.colors(checkedColor = BrassGold),
-                        modifier = Modifier.size(30.dp),
-                    )
-                    Text("Auto-clear", fontSize = 11.sp, color = TextPrimary)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable { onToggleAutoScroll(!config.logAutoScroll) },
+                    ) {
+                        Checkbox(
+                            checked = config.logAutoScroll,
+                            onCheckedChange = onToggleAutoScroll,
+                            colors = CheckboxDefaults.colors(checkedColor = TacColors.AccentGreen),
+                            modifier = Modifier.size(26.dp),
+                        )
+                        Text("Auto-scroll", fontSize = 11.sp, color = Color.White)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable { onToggleAutoClear(!config.logAutoClear) },
+                    ) {
+                        Checkbox(
+                            checked = config.logAutoClear,
+                            onCheckedChange = onToggleAutoClear,
+                            colors = CheckboxDefaults.colors(checkedColor = TacColors.AccentGreen),
+                            modifier = Modifier.size(26.dp),
+                        )
+                        Text("Auto-clear", fontSize = 11.sp, color = Color.White)
+                    }
                     Box {
                         TextButton(
                             onClick = { linesMenu = true },
                             enabled = config.logAutoClear,
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.height(28.dp),
                         ) {
                             Text(
                                 "${config.logMaxLines}L ▾",
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
-                                color = if (config.logAutoClear) BrassGold else TextMuted,
+                                color = if (config.logAutoClear) TacColors.AccentGreen else TacColors.DimText,
                             )
                         }
                         DropdownMenu(expanded = linesMenu, onDismissRequest = { linesMenu = false }) {
@@ -809,23 +663,325 @@ private fun LiveTab(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
-                val listState = rememberLazyListState()
-                LaunchedEffect(hud.historyVersion, config.logAutoScroll) {
-                    if (config.logAutoScroll && hud.history.isNotEmpty()) {
-                        listState.animateScrollToItem(hud.history.lastIndex)
+                Spacer(Modifier.height(4.dp))
+                HorizontalDivider(color = TacColors.CardBorder)
+                Spacer(Modifier.height(6.dp))
+
+                LazyColumn(
+                    state = logListState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 10.dp),
+                ) {
+                    if (hud.history.isEmpty()) {
+                        item {
+                            Text(
+                                text = "Press ▶ Start to begin continuous battle speeches & live bilingual subtitles.",
+                                color = TacColors.DimText,
+                                fontSize = 12.5.sp,
+                                fontStyle = FontStyle.Italic,
+                                modifier = Modifier.padding(vertical = 12.dp),
+                            )
+                        }
+                    } else {
+                        items(hud.history) { line ->
+                            SubtitleRow(line)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Filters & Audio Mix Card
+        item {
+            TacticalCard {
+                Text(
+                    text = "FILTERS & AUDIO MIX",
+                    color = TacColors.AccentHeader,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+
+                // Front & Faction dropdowns
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CompactDropdown(
+                        current = if (config.frontFilter.equals("all", true)) "All Fronts"
+                        else Front.fromId(config.frontFilter)?.displayName ?: "All Fronts",
+                        options = listOf("all" to "All Fronts") + Front.entries.map { it.id to it.displayName },
+                        onSelected = onSelectFront,
+                        modifier = Modifier.weight(1f),
+                    )
+                    CompactDropdown(
+                        current = if (config.factionFilter.equals("all", true)) "All Factions" else config.factionFilter,
+                        options = listOf("all" to "All Factions") + hud.factions.map { it to it },
+                        onSelected = onSelectFaction,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                Spacer(Modifier.height(6.dp))
+
+                // Narrator Bridges checkbox
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { onToggleNarratorBridges(!config.narratorBridges) },
+                ) {
+                    Checkbox(
+                        checked = config.narratorBridges,
+                        onCheckedChange = onToggleNarratorBridges,
+                        colors = CheckboxDefaults.colors(checkedColor = TacColors.AccentGreen),
+                        modifier = Modifier.size(26.dp),
+                    )
+                    Text(
+                        text = "Narrator Bridges (between fronts)",
+                        fontSize = 11.5.sp,
+                        color = Color.White,
+                    )
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Languages (multi-select)",
+                    fontSize = 10.5.sp,
+                    color = TacColors.MutedText,
+                )
+                Spacer(Modifier.height(4.dp))
+                LanguageChipRow(
+                    available = hud.languages,
+                    selected = config.selectedLanguages,
+                    onToggle = onToggleLanguage,
+                )
+
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(color = TacColors.CardBorder)
+                Spacer(Modifier.height(8.dp))
+
+                // Aligned Speech Vol slider
+                MixSliderRow(
+                    label = "Speech:",
+                    value = (config.speechVol * 100f).roundToInt().toDouble(),
+                    range = 0.0..150.0,
+                    decimals = 0,
+                    suffix = "%",
+                    enabled = true,
+                    onValueChange = { pct -> onSpeechVolChange((pct / 100.0).toFloat()) },
+                )
+
+                Spacer(Modifier.height(6.dp))
+
+                // Auto Delay + Random Gap row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable { onToggleAutoDelay(!config.autoDelayMode) },
+                    ) {
+                        Checkbox(
+                            checked = config.autoDelayMode,
+                            onCheckedChange = onToggleAutoDelay,
+                            colors = CheckboxDefaults.colors(checkedColor = TacColors.AccentGreen),
+                            modifier = Modifier.size(26.dp),
+                        )
+                        Text(
+                            text = "Auto Delay (1.2–3.2 s optimal)",
+                            fontSize = 11.5.sp,
+                            color = Color.White,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                MixSliderRow(
+                    label = "Max Gap:",
+                    value = if (config.autoDelayMode) 3.2 else config.gapMaxS.toDouble(),
+                    range = 0.5..6.0,
+                    decimals = 1,
+                    suffix = " s",
+                    enabled = !config.autoDelayMode,
+                    onValueChange = { s -> onGapMaxChange(s.toFloat()) },
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                // Ratio Lock + Reset Vol + Reset All
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val lockLabel = if (config.volumeRatioLock) {
+                        "🔒 Ratio (${(config.bedToSpeechRatio * 100f).roundToInt()}%)"
+                    } else {
+                        "🔓 Unlocked"
+                    }
+                    CompactActionBtn(
+                        text = lockLabel,
+                        fill = if (config.volumeRatioLock) TacColors.ActiveFill else TacColors.NeutralBtn,
+                        modifier = Modifier.weight(1.1f),
+                        onClick = onToggleRatioLock,
+                    )
+                    CompactActionBtn(
+                        text = "↺ Reset Vol",
+                        modifier = Modifier.weight(0.85f),
+                        onClick = onResetVolumes,
+                    )
+                    CompactActionBtn(
+                        text = "↺ Reset All",
+                        fill = Color(0xFF3A2424),
+                        modifier = Modifier.weight(0.85f),
+                        onClick = onResetAllSettings,
+                    )
+                }
+            }
+        }
+
+        // 4. Ambience Bed Card
+        item {
+            TacticalCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "AMBIENCE BED (30ms RAMP)",
+                        color = TacColors.AccentHeader,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                    )
+                    Button(
+                        onClick = onToggleBed,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (config.bedEnabled) TacColors.BedOnFill else TacColors.BedOffFill,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                        modifier = Modifier.height(30.dp),
+                        shape = RoundedCornerShape(4.dp),
+                    ) {
+                        Text(
+                            text = if (config.bedEnabled) "BED: ON" else "BED: OFF",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.5.sp,
+                        )
                     }
                 }
 
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 12.dp),
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items(hud.history) { line ->
-                        SubtitleRow(line)
+                    var bedMenuOpen by remember { mutableStateOf(false) }
+                    val curLabel = config.selectedBed?.let { src ->
+                        beds.firstOrNull { it.source == src }?.label ?: formatBedLabel(src)
+                    } ?: "None (Speech Only)"
+
+                    Box(modifier = Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { bedMenuOpen = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(34.dp),
+                            border = BorderStroke(1.dp, TacColors.CardBorder),
+                            shape = RoundedCornerShape(4.dp),
+                        ) {
+                            Text(
+                                text = "$curLabel ▾",
+                                color = Color.White,
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = bedMenuOpen,
+                            onDismissRequest = { bedMenuOpen = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("None (Speech Only)", fontSize = 12.5.sp) },
+                                onClick = {
+                                    bedMenuOpen = false
+                                    onSelectBed(null)
+                                },
+                            )
+                            beds.forEach { b ->
+                                DropdownMenuItem(
+                                    text = { Text(b.label, fontSize = 12.5.sp) },
+                                    onClick = {
+                                        bedMenuOpen = false
+                                        onSelectBed(b.source)
+                                    },
+                                )
+                            }
+                        }
                     }
+
+                    CompactActionBtn(
+                        text = "Browse...",
+                        onClick = onBrowseBed,
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                MixSliderRow(
+                    label = "Bed Vol:",
+                    value = (config.bedVol * 100f).roundToInt().toDouble(),
+                    range = 0.0..100.0,
+                    decimals = 0,
+                    suffix = "%",
+                    enabled = true,
+                    onValueChange = { pct -> onBedVolChange((pct / 100.0).toFloat()) },
+                )
+
+                Spacer(Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = if (hud.bedAnalyzing) "Analyzing ambience loudness..." else "Auto-level bed to speech",
+                        color = if (hud.bedAnalyzing) TacColors.Amber else TacColors.MutedText,
+                        fontSize = 11.sp,
+                    )
+                    CompactActionBtn(
+                        text = if (hud.bedAnalyzing) "Analyzing..." else "⚡ Analyze",
+                        enabled = !config.selectedBed.isNullOrBlank() && !hud.bedAnalyzing,
+                        onClick = onAnalyzeBed,
+                    )
+                }
+
+                hud.bedAnalysis?.let { a ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Analyzed (%.0fs): RMS %.1f · Speech %.1f · Peak %.1f dBFS → Opt %d%%".format(
+                            a.analyzedS,
+                            a.rmsDbfs,
+                            a.speechBandDbfs,
+                            a.peakDbfs,
+                            (a.optimalBedVol * 100f).roundToInt(),
+                        ),
+                        color = Color(0xFF8AB09E),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                    )
+                }
+                hud.bedError?.let { err ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(err, color = TacColors.RedSoft, fontSize = 11.sp)
                 }
             }
         }
@@ -838,34 +994,34 @@ private fun SubtitleRow(line: SubtitleLogLine) {
     if (line.isHeader) {
         Text(
             text = "$ts ${line.faction} ${line.text}",
-            color = if (line.isNarration) NarratorGold else BrassGold,
+            color = if (line.isNarration) TacColors.Amber else TacColors.Gold,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
-            fontSize = 12.5.sp,
-            lineHeight = 17.sp,
-            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+            fontSize = 11.5.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
         )
     } else if (!line.originalText.isNullOrBlank() && line.originalText.trim() != line.text.trim()) {
         Column {
             Text(
                 text = "$ts ${line.originalText}",
-                color = Color(0xFFF5F1E8),
+                color = Color(0xFFE0E8EE),
                 fontSize = 14.5.sp,
                 lineHeight = 20.sp,
             )
             Text(
                 text = "↳ ${line.text}",
-                color = TranslationCream,
+                color = TacColors.CyanSoft,
                 fontSize = 13.5.sp,
                 lineHeight = 19.sp,
                 fontStyle = FontStyle.Italic,
-                modifier = Modifier.padding(start = 18.dp, top = 2.dp),
+                modifier = Modifier.padding(start = 16.dp, top = 2.dp),
             )
         }
     } else {
         Text(
             text = "$ts ${line.text}",
-            color = if (line.isNarration) Color(0xFFF4E4BE) else TextPrimary,
+            color = if (line.isNarration) TacColors.Amber else Color(0xFFE0E8EE),
             fontSize = 14.5.sp,
             lineHeight = 20.sp,
         )
@@ -892,50 +1048,51 @@ private fun ExportTab(
     var narratorBridges by remember { mutableStateOf(config.narratorBridges) }
     var includeBed by remember { mutableStateOf(config.bedEnabled && config.selectedBed != null) }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = CardDark),
-        border = BorderStroke(1.dp, BorderDark),
-        shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.fillMaxWidth(),
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        TacticalCard {
             Text(
                 text = "OFFLINE SESSION EXPORTER",
-                color = BrassGold,
+                color = TacColors.AccentHeader,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
-            )
-            Text(
-                text = "Renders a deterministic stereo 48 kHz WAV into Music/VoicesOfWar/ with a synced bilingual transcript in Downloads/VoicesOfWar/.",
-                color = TextMuted,
                 fontSize = 12.sp,
             )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Renders a deterministic stereo 48 kHz WAV into Music/VoicesOfWar/ with a synced bilingual transcript in Downloads/VoicesOfWar/.",
+                color = TacColors.MutedText,
+                fontSize = 11.5.sp,
+            )
+
+            Spacer(Modifier.height(10.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = minutesText,
                     onValueChange = { minutesText = it },
-                    label = { Text("Minutes") },
+                    label = { Text("Minutes", fontSize = 11.5.sp) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
+                    textStyle = TextStyle(color = Color.White, fontSize = 12.5.sp),
                 )
                 OutlinedTextField(
                     value = seedText,
                     onValueChange = { seedText = it },
-                    label = { Text("Seed") },
+                    label = { Text("Seed", fontSize = 11.5.sp) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
+                    textStyle = TextStyle(color = Color.White, fontSize = 12.5.sp),
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(8.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CompactDropdown(
-                    label = "Front",
                     current = if (front.equals("all", true)) "All Fronts"
                     else Front.fromId(front)?.displayName ?: "All Fronts",
                     options = listOf("all" to "All Fronts") + Front.entries.map { it.id to it.displayName },
@@ -943,7 +1100,6 @@ private fun ExportTab(
                     modifier = Modifier.weight(1f),
                 )
                 CompactDropdown(
-                    label = "Faction",
                     current = if (faction.equals("all", true)) "All Factions" else faction,
                     options = listOf("all" to "All Factions") + hud.factions.map { it to it },
                     onSelected = { faction = it },
@@ -951,11 +1107,24 @@ private fun ExportTab(
                 )
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = narratorBridges, onCheckedChange = { narratorBridges = it })
-                Text("Narrator Bridges", fontSize = 12.sp)
+            Spacer(Modifier.height(6.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { narratorBridges = !narratorBridges },
+            ) {
+                Checkbox(
+                    checked = narratorBridges,
+                    onCheckedChange = { narratorBridges = it },
+                    colors = CheckboxDefaults.colors(checkedColor = TacColors.AccentGreen),
+                    modifier = Modifier.size(26.dp),
+                )
+                Text("Narrator Bridges", fontSize = 11.5.sp, color = Color.White)
             }
-            Text("Languages", fontSize = 11.5.sp, color = TextMuted)
+
+            Spacer(Modifier.height(4.dp))
+            Text("Languages", fontSize = 10.5.sp, color = TacColors.MutedText)
+            Spacer(Modifier.height(4.dp))
             LanguageChipRow(
                 available = hud.languages,
                 selected = exportLangs,
@@ -969,56 +1138,92 @@ private fun ExportTab(
                     }
                 },
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+
+            Spacer(Modifier.height(6.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable(enabled = config.selectedBed != null) { includeBed = !includeBed },
+            ) {
                 Checkbox(
                     checked = includeBed,
                     enabled = config.selectedBed != null,
                     onCheckedChange = { includeBed = it },
+                    colors = CheckboxDefaults.colors(checkedColor = TacColors.AccentGreen),
+                    modifier = Modifier.size(26.dp),
                 )
-                Text("Include Selected Ambience Bed", fontSize = 12.sp)
+                Text(
+                    "Include Selected Ambience Bed",
+                    fontSize = 11.5.sp,
+                    color = if (config.selectedBed != null) Color.White else TacColors.DimText,
+                )
             }
 
+            Spacer(Modifier.height(10.dp))
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                CompactActionBtn(
+                    text = "Render Session",
+                    fill = TacColors.ActiveFill,
+                    enabled = !exportRunning && hud.hasPack,
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         val mins = minutesText.toDoubleOrNull()?.coerceIn(0.5, 180.0) ?: 10.0
                         onStartExport(mins, seedText, front, faction, exportLangs, narratorBridges, includeBed)
                     },
-                    enabled = !exportRunning && hud.hasPack,
-                    colors = ButtonDefaults.buttonColors(containerColor = BrassDim),
-                ) { Text("Render Session", color = Color.White) }
+                )
                 if (exportRunning) {
-                    OutlinedButton(onClick = onCancelExport) { Text("Cancel") }
+                    CompactActionBtn(
+                        text = "Cancel",
+                        fill = TacColors.BedOffFill,
+                        onClick = onCancelExport,
+                    )
                 }
             }
 
             if (exportRunning) {
+                Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(
                     progress = { exportProgress },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = BrassGold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = TacColors.AccentGreen,
+                    trackColor = TacColors.MeterBg,
                 )
-                Text("${(exportProgress * 100).roundToInt()}%", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = TextMuted)
-            }
-
-            exportSummary?.let { rep ->
-                Surface(color = CardElevated, shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(10.dp)) {
-                        Text("Export Complete", color = OkGreen, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                        Text("Audio: ${rep.audioDisplayPath}", fontSize = 11.sp, color = TextPrimary)
-                        Text("Transcript: ${rep.transcriptDisplayPath}", fontSize = 11.sp, color = TextPrimary)
-                        Text(
-                            "${String.format("%.1f", rep.durationS)}s · ${rep.speechesPlayed} clips · RMS ${String.format("%.1f", rep.rmsDbfs)} dBFS · Peak ${String.format("%.1f", rep.peakDbfs)} dBFS",
-                            fontSize = 10.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = TextMuted,
-                        )
-                    }
-                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "${(exportProgress * 100).roundToInt()}%",
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = TacColors.MutedText,
+                )
             }
 
             exportError?.let { err ->
-                Text("Export error: $err", color = DangerRed, fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
+                Text("Export error: $err", color = TacColors.RedSoft, fontSize = 12.sp)
+            }
+        }
+
+        exportSummary?.let { rep ->
+            TacticalCard(bgColor = Color(0xFF12261C), borderColor = Color(0xFF42A86E)) {
+                Text("EXPORT COMPLETE", color = TacColors.AccentGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Spacer(Modifier.height(4.dp))
+                Text("Audio: ${rep.audioDisplayPath}", fontSize = 11.5.sp, color = Color.White)
+                Text("Transcript: ${rep.transcriptDisplayPath}", fontSize = 11.5.sp, color = Color.White)
+                Text(
+                    "%.1fs | %d clips | RMS %.1f dBFS | Peak %.1f dBFS".format(
+                        rep.durationS,
+                        rep.speechesPlayed,
+                        rep.rmsDbfs,
+                        rep.peakDbfs,
+                    ),
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = TacColors.MutedText,
+                )
             }
         }
     }
@@ -1037,36 +1242,49 @@ private fun LanguageChipRow(
         listOf("English", "French", "German", "Italian", "Russian", "Turkish")
     }
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        FilterChip(
+        LanguageChipBtn(
+            label = "All",
             selected = selected.isEmpty(),
             onClick = { onToggle(null) },
-            label = { Text("All", fontSize = 11.5.sp) },
-            colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = BrassDim,
-                selectedLabelColor = Color.White,
-            ),
         )
         langs.forEach { lang ->
             val active = selected.any { it.equals(lang, ignoreCase = true) }
-            FilterChip(
+            LanguageChipBtn(
+                label = lang,
                 selected = active,
                 onClick = { onToggle(lang) },
-                label = { Text(lang, fontSize = 11.5.sp) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = BrassDim,
-                    selectedLabelColor = Color.White,
-                ),
             )
         }
     }
 }
 
 @Composable
-private fun CompactDropdown(
+private fun LanguageChipBtn(
     label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(4.dp),
+        color = if (selected) TacColors.ActiveFill else TacColors.NeutralBtn,
+        border = BorderStroke(1.dp, if (selected) TacColors.AccentGreen else TacColors.CardBorder),
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.White else TacColors.MutedText,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+        )
+    }
+}
+
+@Composable
+private fun CompactDropdown(
     current: String,
     options: List<Pair<String, String>>,
     onSelected: (String) -> Unit,
@@ -1077,11 +1295,16 @@ private fun CompactDropdown(
         OutlinedButton(
             onClick = { expanded = true },
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp),
+            shape = RoundedCornerShape(4.dp),
+            border = BorderStroke(1.dp, TacColors.CardBorder),
         ) {
             Text(
-                text = "$label: $current",
-                fontSize = 11.sp,
+                text = "$current ▾",
+                color = Color.White,
+                fontSize = 11.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1101,34 +1324,156 @@ private fun CompactDropdown(
 }
 
 @Composable
-private fun LabeledSlider(
+private fun MixSliderRow(
     label: String,
-    valueText: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    enabled: Boolean = true,
-    onValueChange: (Float) -> Unit,
+    value: Double,
+    range: ClosedFloatingPointRange<Double>,
+    decimals: Int,
+    suffix: String,
+    enabled: Boolean,
+    onValueChange: (Double) -> Unit,
 ) {
-    var local by remember(value) { mutableFloatStateOf(value) }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text(label, fontSize = 11.5.sp, color = if (enabled) TextMuted else TextMuted.copy(alpha = 0.5f), modifier = Modifier.width(72.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
-            valueText,
-            fontSize = 11.sp,
-            fontFamily = FontFamily.Monospace,
-            color = if (enabled) TextPrimary else TextMuted,
-            modifier = Modifier.width(56.dp),
+            text = label,
+            color = if (enabled) Color.White else TacColors.DimText,
+            fontSize = 12.sp,
+            modifier = Modifier.width(62.dp),
         )
-        Slider(
-            value = local,
-            onValueChange = {
-                local = it
-                onValueChange(it)
-            },
+        NumericInputBox(
+            value = value,
+            range = range,
+            decimals = decimals,
+            suffix = suffix,
+            width = 68.dp,
             enabled = enabled,
-            valueRange = range,
-            colors = SliderDefaults.colors(thumbColor = BrassGold, activeTrackColor = BrassGold),
+            onCommit = onValueChange,
+        )
+        Spacer(Modifier.width(8.dp))
+        Slider(
+            value = value.toFloat().coerceIn(range.start.toFloat(), range.endInclusive.toFloat()),
+            onValueChange = { onValueChange(it.toDouble()) },
+            valueRange = range.start.toFloat()..range.endInclusive.toFloat(),
+            enabled = enabled,
             modifier = Modifier.weight(1f),
+            colors = SliderDefaults.colors(
+                thumbColor = TacColors.AccentGreen,
+                activeTrackColor = TacColors.AccentHeader,
+                inactiveTrackColor = Color(0xFF1F2A34),
+            ),
+        )
+    }
+}
+
+@Composable
+private fun NumericInputBox(
+    value: Double,
+    range: ClosedFloatingPointRange<Double>,
+    decimals: Int,
+    suffix: String,
+    width: Dp,
+    enabled: Boolean,
+    onCommit: (Double) -> Unit,
+) {
+    val focusManager = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
+    var text by remember(value, focused) {
+        mutableStateOf(
+            if (focused) "%.${decimals}f".format(value)
+            else "%.${decimals}f%s".format(value, suffix),
+        )
+    }
+
+    fun commit() {
+        val cleaned = text.filter { it.isDigit() || it == '-' || it == '+' || it == '.' }
+        val parsed = cleaned.toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceIn(range.start, range.endInclusive)
+        if (parsed != null) {
+            onCommit(parsed)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .width(width)
+            .height(28.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (enabled) Color(0xFF182028) else Color(0xFF12161B))
+            .border(
+                1.dp,
+                if (focused) TacColors.AccentGreen else TacColors.CardBorder,
+                RoundedCornerShape(4.dp),
+            )
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicTextField(
+            value = text,
+            onValueChange = { text = it },
+            enabled = enabled,
+            singleLine = true,
+            cursorBrush = SolidColor(TacColors.AccentGreen),
+            textStyle = TextStyle(
+                color = if (enabled) Color.White else TacColors.DimText,
+                fontSize = 11.5.sp,
+                fontFamily = FontFamily.Monospace,
+                textAlign = TextAlign.Center,
+            ),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (decimals > 0) KeyboardType.Decimal else KeyboardType.Number,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = {
+                    commit()
+                    focusManager.clearFocus()
+                },
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { st ->
+                    if (st.isFocused && !focused) {
+                        focused = true
+                        text = "%.${decimals}f".format(value)
+                    } else if (!st.isFocused && focused) {
+                        focused = false
+                        commit()
+                    }
+                },
+        )
+    }
+}
+
+@Composable
+private fun CompactActionBtn(
+    text: String,
+    modifier: Modifier = Modifier,
+    fill: Color = TacColors.NeutralBtn,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(34.dp),
+        shape = RoundedCornerShape(4.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = fill,
+            contentColor = Color.White,
+            disabledContainerColor = Color(0xFF182028),
+            disabledContentColor = TacColors.DimText,
+        ),
+        border = BorderStroke(1.dp, TacColors.CardBorder),
+    ) {
+        Text(
+            text = text,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

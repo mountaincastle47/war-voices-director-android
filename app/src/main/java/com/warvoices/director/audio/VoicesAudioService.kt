@@ -14,8 +14,11 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.net.Uri
 import android.os.Binder
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.Process
 import android.util.Log
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
@@ -30,15 +33,21 @@ import com.warvoices.director.engine.Front
 import com.warvoices.director.engine.INTERNAL_SR
 import com.warvoices.director.engine.Manifest
 import com.warvoices.director.engine.MixEngine
+import com.warvoices.director.engine.ScheduledSpeech
 import com.warvoices.director.engine.SpeechDirector
 import com.warvoices.director.engine.SpeechRole
+import com.warvoices.director.engine.StereoBedSource
 import com.warvoices.director.engine.SubtitleCue
 import com.warvoices.director.engine.VoicesConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.ArrayDeque
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.random.Random
 
@@ -90,10 +99,15 @@ private sealed class AudioCommand {
     data class SetFilter(val filter: DirectorFilter) : AudioCommand()
     data class SetNarratorBridges(val enabled: Boolean, val speechesPerFront: Int) : AudioCommand()
     data class SetGapRange(val minS: Float, val maxS: Float) : AudioCommand()
-    data class SwapBed(val source: String?) : AudioCommand()
+    data class SwapBedReady(val bed: StereoBedSource?, val error: String?) : AudioCommand()
     data class SetLogLimit(val autoClear: Boolean, val maxLines: Int) : AudioCommand()
     data object ClearHistory : AudioCommand()
 }
+
+private data class DecodedSpeech(
+    val event: ScheduledSpeech,
+    val stereo: FloatArray,
+)
 
 class VoicesAudioService : Service() {
     inner class LocalBinder : Binder() {
@@ -117,6 +131,9 @@ class VoicesAudioService : Service() {
     private val running = AtomicBoolean(false)
     private val paused = AtomicBoolean(false)
     private var workerThread: Thread? = null
+    private lateinit var decodeExecutor: ExecutorService
+    private lateinit var controlThread: HandlerThread
+    private lateinit var controlHandler: Handler
     private var wakeLock: PowerManager.WakeLock? = null
     private lateinit var mediaSession: MediaSessionCompat
     private lateinit var audioManager: AudioManager
@@ -145,6 +162,11 @@ class VoicesAudioService : Service() {
         liveBedEnabled = currentConfig.bedEnabled
 
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        decodeExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "war-voices-decode").apply { priority = Thread.NORM_PRIORITY - 1 }
+        }
+        controlThread = HandlerThread("war-voices-control").apply { start() }
+        controlHandler = Handler(controlThread.looper)
         createNotificationChannel()
         mediaSession = MediaSessionCompat(this, "WarVoicesDirector").apply {
             setCallback(object : MediaSessionCompat.Callback() {
@@ -178,6 +200,8 @@ class VoicesAudioService : Service() {
 
     override fun onDestroy() {
         stopEngine()
+        runCatching { decodeExecutor.shutdownNow() }
+        runCatching { controlThread.quitSafely() }
         mediaSession.release()
         super.onDestroy()
     }
@@ -389,9 +413,25 @@ class VoicesAudioService : Service() {
 
     fun selectBed(source: String?) {
         updateConfig { it.copy(selectedBed = source) }
-        cmdQueue.add(AudioCommand.SwapBed(source))
+        submitAsyncBedLoad(source)
         if (source != null && currentConfig.autoAnalyzeBed) {
             analyzeSelectedBed(apply = true)
+        }
+    }
+
+    private fun submitAsyncBedLoad(source: String?) {
+        if (source.isNullOrBlank()) {
+            cmdQueue.add(AudioCommand.SwapBedReady(null, null))
+            return
+        }
+        decodeExecutor.submit {
+            val result = runCatching { openBedSource(this, source) }
+            cmdQueue.add(
+                AudioCommand.SwapBedReady(
+                    bed = result.getOrNull(),
+                    error = result.exceptionOrNull()?.message,
+                )
+            )
         }
     }
 
@@ -460,7 +500,7 @@ class VoicesAudioService : Service() {
         cmdQueue.add(AudioCommand.SetFilter(DirectorFilter()))
         cmdQueue.add(AudioCommand.SetNarratorBridges(defaults.narratorBridges, defaults.speechesPerFront))
         cmdQueue.add(AudioCommand.SetGapRange(defaults.gapMinS, defaults.gapMaxS))
-        cmdQueue.add(AudioCommand.SwapBed(null))
+        cmdQueue.add(AudioCommand.SwapBedReady(null, null))
         cmdQueue.add(AudioCommand.SetLogLimit(defaults.logAutoClear, defaults.logMaxLines))
         _hudState.value = _hudState.value.copy(
             bedEnabled = false,
@@ -497,6 +537,7 @@ class VoicesAudioService : Service() {
     }
 
     private fun runAudioLoop(manifest: Manifest, pack: PackSource, seed: Long) {
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
         val cfg = currentConfig
         val director = SpeechDirector(
             manifest,
@@ -510,20 +551,17 @@ class VoicesAudioService : Service() {
             ),
         )
 
-        var bedError: String? = null
-        val initBed = cfg.selectedBed?.let { src ->
-            runCatching { openBedSource(this, src) }.getOrElse {
-                bedError = it.message
-                null
-            }
+        val mix = MixEngine(null, liveSpeechVol, liveBedVol, liveBedEnabled)
+        if (!cfg.selectedBed.isNullOrBlank()) {
+            submitAsyncBedLoad(cfg.selectedBed)
         }
-        val mix = MixEngine(initBed, liveSpeechVol, liveBedVol, liveBedEnabled)
 
         val minBuf = AudioTrack.getMinBufferSize(
             INTERNAL_SR,
             AudioFormat.CHANNEL_OUT_STEREO,
             AudioFormat.ENCODING_PCM_FLOAT,
         ).coerceAtLeast(INTERNAL_SR / 2)
+        val targetBufBytes = maxOf(minBuf * 4, (INTERNAL_SR * 8 * 400) / 1000)
 
         val track = AudioTrack.Builder()
             .setAudioAttributes(
@@ -539,11 +577,34 @@ class VoicesAudioService : Service() {
                     .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
                     .build()
             )
-            .setBufferSizeInBytes(minBuf * 2)
+            .setBufferSizeInBytes(targetBufBytes)
             .setTransferMode(AudioTrack.MODE_STREAM)
+            .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_NONE)
             .build()
 
         track.play()
+
+        var pendingDecode: Future<DecodedSpeech>? = null
+
+        fun schedulePrefetch() {
+            if (pendingDecode != null || !running.get()) return
+            val ev = director.nextSpeech()
+            pendingDecode = runCatching {
+                decodeExecutor.submit(Callable {
+                    val stereo = runCatching { decodeClipStereo48k(this, pack, ev.speech.clipPath) }
+                        .getOrElse { err ->
+                            Log.e("WarVoices", "Decode failed for ${ev.speech.clipPath}: ${err.message}", err)
+                            FloatArray(INTERNAL_SR)
+                        }
+                    DecodedSpeech(ev, stereo)
+                })
+            }.getOrNull()
+        }
+
+        fun invalidatePrefetch() {
+            pendingDecode?.cancel(true)
+            pendingDecode = null
+        }
 
         val historyDeque = ArrayDeque<SubtitleLogLine>()
         var historyVersion = _hudState.value.historyVersion
@@ -558,16 +619,19 @@ class VoicesAudioService : Service() {
         val block = FloatArray(blockFrames * 2)
         val outPair = FloatArray(2)
         var lastUiMs = 0L
+        var wasPaused = false
 
         _hudState.value = _hudState.value.copy(
             isRunning = true,
             paused = false,
             seed = seed,
             bedEnabled = liveBedEnabled,
-            bedError = bedError,
+            bedError = null,
             factions = manifest.factions,
             languages = manifest.languages,
         )
+
+        schedulePrefetch()
 
         try {
             while (running.get()) {
@@ -577,22 +641,25 @@ class VoicesAudioService : Service() {
                         AudioCommand.SkipSpeech -> mix.skipCurrentSpeech()
                         AudioCommand.NextFront -> {
                             director.triggerNextFront()
+                            invalidatePrefetch()
                             mix.skipCurrentSpeech()
+                            schedulePrefetch()
                         }
                         is AudioCommand.SetFilter -> {
                             director.setFilter(cmd.filter)
+                            invalidatePrefetch()
+                            schedulePrefetch()
                             _hudState.value = _hudState.value.copy(matchingPoolSize = director.matchingIndices().size)
                         }
-                        is AudioCommand.SetNarratorBridges -> director.setNarratorBridges(cmd.enabled, cmd.speechesPerFront)
+                        is AudioCommand.SetNarratorBridges -> {
+                            director.setNarratorBridges(cmd.enabled, cmd.speechesPerFront)
+                            invalidatePrefetch()
+                            schedulePrefetch()
+                        }
                         is AudioCommand.SetGapRange -> director.setGapRange(cmd.minS, cmd.maxS)
-                        is AudioCommand.SwapBed -> {
-                            val newBed = cmd.source?.let { src ->
-                                runCatching { openBedSource(this, src) }.getOrElse {
-                                    _hudState.value = _hudState.value.copy(bedError = it.message)
-                                    null
-                                }
-                            }
-                            mix.swapBed(newBed)
+                        is AudioCommand.SwapBedReady -> {
+                            mix.swapBed(cmd.bed)
+                            _hudState.value = _hudState.value.copy(bedError = cmd.error)
                         }
                         is AudioCommand.SetLogLimit -> {
                             logAutoClear = cmd.autoClear
@@ -610,60 +677,78 @@ class VoicesAudioService : Service() {
                 mix.bedVol = liveBedVol
                 mix.bedEnabled = liveBedEnabled
 
-                if (paused.get()) {
+                val isPausedNow = paused.get()
+                if (isPausedNow) {
+                    if (!wasPaused) {
+                        runCatching { track.pause() }
+                        wasPaused = true
+                    }
                     Thread.sleep(25)
                     continue
+                } else if (wasPaused) {
+                    runCatching { track.play() }
+                    wasPaused = false
                 }
 
                 if (mix.isSpeechFinished()) {
-                    val ev = director.nextSpeech()
-                    val sp = ev.speech
-                    val stereo = runCatching { decodeClipStereo48k(this, pack, sp.clipPath) }
-                        .getOrElse { err ->
-                            Log.e("WarVoices", "Decode failed for ${sp.clipPath}: ${err.message}", err)
-                            FloatArray(INTERNAL_SR)
+                    if (pendingDecode == null) {
+                        schedulePrefetch()
+                    }
+                    val future = pendingDecode
+                    if (future != null && future.isDone) {
+                        pendingDecode = null
+                        val decoded = runCatching { future.get() }.getOrNull()
+                        if (decoded != null) {
+                            val ev = decoded.event
+                            val sp = ev.speech
+                            val stereo = decoded.stereo
+                            Log.i(
+                                "WarVoices",
+                                "Playing [${sp.role.displayName}] ${sp.id} (${stereo.size / 2 / INTERNAL_SR}s, ${sp.front.badgeLabel}, ${sp.language}) underruns=${track.underrunCount}",
+                            )
+                            mix.loadSpeechBuffer(stereo, ev.postGapMs)
+                            activeFaction = sp.faction
+                            activeIsNarration = sp.isNarration()
+                            activeCues = sp.cues
+                            nextCueIdx = 0
+
+                            val hdrLine = SubtitleLogLine(
+                                timestampS = elapsedS,
+                                faction = when {
+                                    sp.isNarration() -> "NARRATOR"
+                                    sp.isVictory() -> "VICTORY — ${sp.faction.uppercase()}"
+                                    else -> sp.faction
+                                },
+                                originalText = null,
+                                text = "— ${sp.operation} | ${sp.map} (${sp.language}, ${sp.role.displayName}) —",
+                                isHeader = true,
+                                isNarration = sp.isNarration(),
+                            )
+                            appendHistory(historyDeque, hdrLine, logAutoClear, logMaxLines)
+                            historyVersion++
+
+                            val snap = _hudState.value.copy(
+                                currentTitle = sp.title,
+                                currentOperation = sp.operation,
+                                currentMap = sp.map,
+                                currentFaction = sp.faction,
+                                currentLanguage = sp.language,
+                                currentFront = sp.front,
+                                currentRole = sp.role,
+                                clipElapsedS = 0.0,
+                                clipDurationS = stereo.size / 2.0 / INTERNAL_SR,
+                                inPauseGap = false,
+                                matchingPoolSize = ev.matchingPoolSize,
+                                usedFallbackPool = ev.usedFallbackPool,
+                                historyVersion = historyVersion,
+                                history = historyDeque.toList(),
+                            )
+                            _hudState.value = snap
+                            updateMediaSession(snap)
+                            updateNotification(snap)
+                            schedulePrefetch()
                         }
-                    Log.i("WarVoices", "Playing [${sp.role.displayName}] ${sp.id} (${stereo.size / 2 / INTERNAL_SR}s, ${sp.front.badgeLabel}, ${sp.language})")
-                    mix.loadSpeechBuffer(stereo, ev.postGapMs)
-                    activeFaction = sp.faction
-                    activeIsNarration = sp.isNarration()
-                    activeCues = sp.cues
-                    nextCueIdx = 0
-
-                    val hdrLine = SubtitleLogLine(
-                        timestampS = elapsedS,
-                        faction = when {
-                            sp.isNarration() -> "NARRATOR"
-                            sp.isVictory() -> "VICTORY — ${sp.faction.uppercase()}"
-                            else -> sp.faction
-                        },
-                        originalText = null,
-                        text = "— ${sp.operation} | ${sp.map} (${sp.language}, ${sp.role.displayName}) —",
-                        isHeader = true,
-                        isNarration = sp.isNarration(),
-                    )
-                    appendHistory(historyDeque, hdrLine, logAutoClear, logMaxLines)
-                    historyVersion++
-
-                    val snap = _hudState.value.copy(
-                        currentTitle = sp.title,
-                        currentOperation = sp.operation,
-                        currentMap = sp.map,
-                        currentFaction = sp.faction,
-                        currentLanguage = sp.language,
-                        currentFront = sp.front,
-                        currentRole = sp.role,
-                        clipElapsedS = 0.0,
-                        clipDurationS = stereo.size / 2.0 / INTERNAL_SR,
-                        inPauseGap = false,
-                        matchingPoolSize = ev.matchingPoolSize,
-                        usedFallbackPool = ev.usedFallbackPool,
-                        historyVersion = historyVersion,
-                        history = historyDeque.toList(),
-                    )
-                    _hudState.value = snap
-                    updateMediaSession(snap)
-                    updateNotification(snap)
+                    }
                 }
 
                 val clipElapsed = mix.speechPosFrames().toDouble() / INTERNAL_SR
@@ -718,6 +803,8 @@ class VoicesAudioService : Service() {
         } catch (_: InterruptedException) {
             // graceful shutdown
         } finally {
+            pendingDecode?.cancel(true)
+            Log.i("WarVoices", "Audio loop stopped. totalUnderruns=${runCatching { track.underrunCount }.getOrDefault(-1)}")
             runCatching { track.stop() }
             runCatching { track.release() }
             mix.close()
@@ -793,38 +880,43 @@ class VoicesAudioService : Service() {
 
     private fun updateNotification(st: HudState) {
         if (!running.get()) return
-        val title = when (st.currentRole) {
-            SpeechRole.NARRATION -> "NARRATOR · ${st.currentFront.displayName}"
-            SpeechRole.VICTORY -> "VICTORY · ${st.currentFaction} · ${st.currentMap}"
-            else -> "${st.currentFaction} · ${st.currentMap}"
+        controlHandler.post {
+            if (!running.get()) return@post
+            val title = when (st.currentRole) {
+                SpeechRole.NARRATION -> "NARRATOR · ${st.currentFront.displayName}"
+                SpeechRole.VICTORY -> "VICTORY · ${st.currentFaction} · ${st.currentMap}"
+                else -> "${st.currentFaction} · ${st.currentMap}"
+            }
+            val subtitle = "${st.currentOperation} (${st.currentLanguage})"
+            val mgr = getSystemService(NotificationManager::class.java)
+            mgr.notify(NOTIF_ID, buildNotification(title, subtitle, st.paused))
         }
-        val subtitle = "${st.currentOperation} (${st.currentLanguage})"
-        val mgr = getSystemService(NotificationManager::class.java)
-        mgr.notify(NOTIF_ID, buildNotification(title, subtitle, st.paused))
     }
 
     private fun updateMediaSession(st: HudState) {
-        val state = if (st.paused) PlaybackStateCompat.STATE_PAUSED else PlaybackStateCompat.STATE_PLAYING
-        mediaSession.setPlaybackState(
-            PlaybackStateCompat.Builder()
-                .setActions(
-                    PlaybackStateCompat.ACTION_PLAY or
-                        PlaybackStateCompat.ACTION_PAUSE or
-                        PlaybackStateCompat.ACTION_PLAY_PAUSE or
-                        PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
-                        PlaybackStateCompat.ACTION_STOP
-                )
-                .setState(state, (st.clipElapsedS * 1000).toLong(), 1.0f)
-                .build()
-        )
-        mediaSession.setMetadata(
-            MediaMetadataCompat.Builder()
-                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, st.currentTitle)
-                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, st.currentFaction)
-                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, st.currentFront.displayName)
-                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, (st.clipDurationS * 1000).toLong())
-                .build()
-        )
+        controlHandler.post {
+            val state = if (st.paused) PlaybackStateCompat.STATE_PAUSED else PlaybackStateCompat.STATE_PLAYING
+            mediaSession.setPlaybackState(
+                PlaybackStateCompat.Builder()
+                    .setActions(
+                        PlaybackStateCompat.ACTION_PLAY or
+                            PlaybackStateCompat.ACTION_PAUSE or
+                            PlaybackStateCompat.ACTION_PLAY_PAUSE or
+                            PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                            PlaybackStateCompat.ACTION_STOP
+                    )
+                    .setState(state, (st.clipElapsedS * 1000).toLong(), 1.0f)
+                    .build()
+            )
+            mediaSession.setMetadata(
+                MediaMetadataCompat.Builder()
+                    .putString(MediaMetadataCompat.METADATA_KEY_TITLE, st.currentTitle)
+                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, st.currentFaction)
+                    .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, st.currentFront.displayName)
+                    .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, (st.clipDurationS * 1000).toLong())
+                    .build()
+            )
+        }
     }
 
     private fun requestAudioFocus() {
