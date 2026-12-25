@@ -172,6 +172,52 @@ class ManifestAndDirectorTest {
     }
 
     @Test
+    fun startupAlwaysStartsWithIntroNarrationAcross50Seeds() {
+        val base = syntheticManifest(20).speeches.toMutableList()
+        // Only add native intro narrations for western/italian/eastern/middle_east (NOT air_assault),
+        // matching the real bundled pack, plus outro conclusions that must NOT play as the opener.
+        for ((i, fr) in listOf(Front.WESTERN, Front.ITALIAN, Front.EASTERN, Front.MIDDLE_EAST).withIndex()) {
+            base.add(
+                Speech(
+                    id = "narr_intro_$i",
+                    title = "${fr.displayName} (Narrator Intro)",
+                    operation = "Op",
+                    map = "Map",
+                    faction = "Narrator",
+                    language = "English",
+                    front = fr,
+                    role = SpeechRole.NARRATION,
+                    clipPath = "clips/narr_intro_$i.opus",
+                    durationS = 20.0,
+                ),
+            )
+            base.add(
+                Speech(
+                    id = "narr_outro_$i",
+                    title = "${fr.displayName} (Narrator Conclusion)",
+                    operation = "Op",
+                    map = "Map",
+                    faction = "Narrator",
+                    language = "English",
+                    front = fr,
+                    role = SpeechRole.NARRATION,
+                    clipPath = "clips/narr_outro_$i.opus",
+                    durationS = 20.0,
+                ),
+            )
+        }
+        val m = Manifest(version = 2, sampleRate = 48_000, channels = 2, speeches = base).validateAndIndex()
+        for (seed in 1L..50L) {
+            val dir = SpeechDirector(m, DirectorConfig(seed = seed * 7919L, narratorBridges = true))
+            val first = dir.nextSpeech()
+            assertTrue("Seed $seed did not start with narration: ${first.speech.id}", first.speech.isNarration())
+            assertFalse("Seed $seed started with outro conclusion: ${first.speech.id}", first.speech.id.contains("outro"))
+            assertNotEquals("Seed $seed started on air_assault with no native intro", Front.AIR_ASSAULT, first.speech.front)
+            assertTrue("Narration post-gap should be >= 1500ms", first.postGapMs >= 1500)
+        }
+    }
+
+    @Test
     fun filtersAndEmptyFilterFallbackAndDeterminism() {
         val m = syntheticManifest(20)
         val d1 = SpeechDirector(m, DirectorConfig(seed = 12345L, narratorBridges = false, filter = DirectorFilter(languages = listOf("English"))))

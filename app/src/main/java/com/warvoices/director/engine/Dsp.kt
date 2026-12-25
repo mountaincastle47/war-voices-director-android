@@ -200,6 +200,8 @@ class MixEngine(
     private var bedGateGain = if (bedEnabled && bed != null) 1.0f else 0.0f
     private val bedRampStep = 1.0f / (INTERNAL_SR * 0.030f) // 30 ms click-free ramp
     private val fadeOutFrames = (INTERNAL_SR * 0.015f).toInt()
+    private val edgeFadeInFrames = (INTERNAL_SR * 0.020f).toInt()
+    private val edgeFadeOutFrames = (INTERNAL_SR * 0.030f).toInt()
     private var skipFadeRemaining = 0
     private val bedScratch = FloatArray(2)
 
@@ -247,6 +249,15 @@ class MixEngine(
                 if (skipFadeRemaining == 0) {
                     speechPos = speechFrames
                     pauseRemaining = 0
+                }
+            } else {
+                // Unconditional subtle 20 ms fade-in / 30 ms fade-out safety net against clicks
+                if (speechPos < edgeFadeInFrames) {
+                    g *= speechPos.toFloat() / edgeFadeInFrames.toFloat()
+                }
+                val rem = speechFrames - speechPos
+                if (rem in 1..edgeFadeOutFrames) {
+                    g *= rem.toFloat() / edgeFadeOutFrames.toFloat()
                 }
             }
             if (base + 1 < speechInterleaved.size) {

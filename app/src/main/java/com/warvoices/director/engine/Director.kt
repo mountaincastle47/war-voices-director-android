@@ -130,16 +130,36 @@ class SpeechDirector(
         return out
     }
 
-    private fun narrationsForFront(front: Front): List<Int> {
-        val out = ArrayList<Int>()
+    private fun isConclusionNarration(sp: Speech): Boolean =
+        sp.isNarration() && (
+            sp.id.contains("outro", ignoreCase = true) ||
+                sp.title.contains("conclusion", ignoreCase = true)
+            )
+
+    private fun introNarrationsForFront(front: Front): List<Int> {
+        val exact = ArrayList<Int>()
         for (i in manifest.speeches.indices) {
             val sp = manifest.speeches[i]
-            if (sp.isNarration() && sp.front == front) {
-                out.add(i)
+            if (sp.isNarration() && !isConclusionNarration(sp) && sp.front == front) {
+                exact.add(i)
             }
         }
-        return out
+        if (exact.isNotEmpty()) return exact
+
+        // If a front has no native intro narration (e.g., Air Assault), borrow a clean intro narration
+        val anyIntro = ArrayList<Int>()
+        for (i in manifest.speeches.indices) {
+            val sp = manifest.speeches[i]
+            if (sp.isNarration() && !isConclusionNarration(sp) && sp.front == Front.WESTERN) {
+                anyIntro.add(i)
+            }
+        }
+        if (anyIntro.isNotEmpty()) return anyIntro
+        return manifest.speeches.indices.filter { manifest.speeches[it].isNarration() && !isConclusionNarration(manifest.speeches[it]) }
     }
+
+    private fun hasNativeIntroNarration(front: Front): Boolean =
+        manifest.speeches.any { it.isNarration() && !isConclusionNarration(it) && it.front == front }
 
     private fun victoriesForFront(front: Front): List<Int> {
         val f = cfg.filter
@@ -162,8 +182,15 @@ class SpeechDirector(
 
     private fun pickNextFront(available: List<Front>): Front {
         if (available.size == 1) return available[0]
-        val candidates = available.filter { it != lastFront }
-        val active = candidates.ifEmpty { available }
+        // On a fresh session (totalStarted == 0), prefer a front with its own native intro narration
+        val startupPool = if (totalStarted == 0L) {
+            val withIntro = available.filter { hasNativeIntroNarration(it) }
+            withIntro.ifEmpty { available }
+        } else {
+            available
+        }
+        val candidates = startupPool.filter { it != lastFront }
+        val active = candidates.ifEmpty { startupPool }
         val minPlays = active.minOf { frontPlayCounts[it] ?: 0 }
         val tier = active.filter { (frontPlayCounts[it] ?: 0) == minPlays }
         return tier[rng.nextInt(tier.size)]
@@ -222,7 +249,7 @@ class SpeechDirector(
                     activeFront = pinnedFront
                     pendingFrontTransition = false
                     if (wantNarr) {
-                        val narrs = narrationsForFront(pinnedFront)
+                        val narrs = introNarrationsForFront(pinnedFront)
                         if (narrs.isNotEmpty()) {
                             speechesInCurrentFront = 0
                             chosenIdx = pickShuffleBag(narrs)
@@ -263,7 +290,7 @@ class SpeechDirector(
                         pendingFrontTransition = false
                         pendingVictoryForFront = null
 
-                        val narrs = narrationsForFront(nextFront)
+                        val narrs = introNarrationsForFront(nextFront)
                         if (narrs.isNotEmpty()) {
                             chosenIdx = pickShuffleBag(narrs)
                         }
@@ -298,11 +325,17 @@ class SpeechDirector(
 
         val loMs = (cfg.gapMinS.coerceIn(0.0f, 15.0f) * 1000.0f).roundToInt()
         val hiMs = (cfg.gapMaxS.coerceIn(cfg.gapMinS, 20.0f) * 1000.0f).roundToInt()
-        val postGapMs = rng.nextIntRange(loMs, hiMs)
+        val chosenSpeech = manifest.speeches[finalIdx]
+        val rawGapMs = rng.nextIntRange(loMs, hiMs)
+        val postGapMs = if (chosenSpeech.isNarration() || chosenSpeech.isVictory()) {
+            rawGapMs.coerceAtLeast(1500)
+        } else {
+            rawGapMs
+        }
 
         return ScheduledSpeech(
             speechIdx = finalIdx,
-            speech = manifest.speeches[finalIdx],
+            speech = chosenSpeech,
             postGapMs = postGapMs,
             usedFallbackPool = usedFallback,
             matchingPoolSize = matchingPoolSize,
